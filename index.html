@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+  <meta charset="UTF-8" />
+  <title>Calculadora de CR</title>
+</head>
+<body>
+  <!-- sem estilo de proposito -- isso aqui e so pra validar o fluxo, nao pra ser a tela final -->
+
+  <section id="auth">
+    <input id="email" type="email" placeholder="email" />
+    <input id="senha" type="password" placeholder="senha" />
+    <button id="btnEntrar">Entrar</button>
+    <button id="btnCadastrar">Cadastrar</button>
+    <button id="btnSair">Sair</button>
+  </section>
+
+  <section id="app" hidden>
+    <h2>Nova matéria</h2>
+    <input id="nome" placeholder="nome" />
+    <input id="peso" type="number" placeholder="peso" />
+    <input id="periodo" type="number" placeholder="período" />
+    <input id="p1" type="number" placeholder="P1 (opcional)" />
+    <input id="p2" type="number" placeholder="P2 (opcional)" />
+    <input id="pf" type="number" placeholder="PF (opcional)" />
+    <button id="btnAdicionar">Adicionar</button>
+
+    <h2>Resultado</h2>
+    <pre id="saida"></pre>
+  </section>
+
+  <script type="module" src="/main.js"></script>
+</body>
+</html>
