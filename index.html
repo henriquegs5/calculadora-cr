@@ -2,32 +2,83 @@
 <html lang="pt-br">
 <head>
   <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="theme-color" content="#10c9ca" />
   <title>Calculadora de CR</title>
+  <link rel="stylesheet" href="/styles.css" />
 </head>
 <body>
-  <!-- sem estilo de proposito -- isso aqui e so pra validar o fluxo, nao pra ser a tela final -->
 
-  <section id="auth">
-    <input id="email" type="email" placeholder="email" />
-    <input id="senha" type="password" placeholder="senha" />
-    <button id="btnEntrar">Entrar</button>
-    <button id="btnCadastrar">Cadastrar</button>
-    <button id="btnSair">Sair</button>
+  <!-- ===================== AUTENTICACAO ===================== -->
+  <section id="tela-auth" class="tela-auth">
+    <div class="cartao-auth">
+      <p class="marca-auth">calculadora<span>cr</span></p>
+      <p class="subtitulo-auth">acompanhe seu coeficiente de rendimento</p>
+
+      <p id="aviso-auth" class="aviso-auth" role="status" hidden></p>
+
+      <form id="form-auth" novalidate>
+        <div class="campo">
+          <label for="email">email</label>
+          <input id="email" type="email" autocomplete="email" required />
+        </div>
+        <div class="campo">
+          <label for="senha">senha</label>
+          <input id="senha" type="password" autocomplete="current-password" required />
+        </div>
+
+        <button id="btnEntrar" type="submit" class="botao botao-primario">Entrar</button>
+        <button id="btnCadastrar" type="button" class="botao botao-secundario">Criar conta</button>
+      </form>
+    </div>
   </section>
 
-  <section id="app" hidden>
-    <h2>Nova matéria</h2>
-    <input id="nome" placeholder="nome" />
-    <input id="peso" type="number" placeholder="peso" />
-    <input id="periodo" type="number" placeholder="período" />
-    <input id="p1" type="number" placeholder="P1 (opcional)" />
-    <input id="p2" type="number" placeholder="P2 (opcional)" />
-    <input id="pf" type="number" placeholder="PF (opcional)" />
-    <button id="btnAdicionar">Adicionar</button>
+  <!-- ===================== APP ===================== -->
+  <main id="app" class="pagina" hidden>
+    <header class="cabecalho">
+      <div>
+        <h1 class="saudacao">Seu boletim</h1>
+        <p class="saudacao-sub">
+          <span id="contagem-materias">0 matérias</span> ·
+          <button id="btnSair" type="button" class="link-sair">sair</button>
+        </p>
+      </div>
 
-    <h2>Resultado</h2>
-    <pre id="saida"></pre>
-  </section>
+      <div class="anel-cr" id="anel-cr" role="img" aria-label="CR geral">
+        <div class="anel-cr-interior">
+          <span class="anel-cr-valor" id="valor-cr" aria-live="polite">—</span>
+          <span class="anel-cr-legenda">CR geral</span>
+        </div>
+      </div>
+    </header>
+
+    <form id="form-nova-materia" class="form-nova-materia">
+      <p class="form-titulo">Adicionar matéria</p>
+      <div class="grade-form">
+        <input id="nome" aria-label="Nome da matéria" placeholder="Nome da matéria" required />
+        <input id="periodo" aria-label="Período" type="number" placeholder="Período" min="0" max="19" required />
+        <input id="peso" aria-label="Peso" type="number" placeholder="Peso" min="1" required />
+        <input id="p1" aria-label="Nota da P1" type="number" step="0.1" min="0" max="10" placeholder="P1" />
+        <input id="p2" aria-label="Nota da P2" type="number" step="0.1" min="0" max="10" placeholder="P2" />
+        <input id="pf" aria-label="Nota da PF" type="number" step="0.1" min="0" max="10" placeholder="PF" />
+      </div>
+      <button id="btnAdicionar" type="submit" class="botao botao-primario">Adicionar</button>
+    </form>
+
+    <!-- esqueleto enquanto carrega do banco -->
+    <div id="carregando" hidden aria-hidden="true">
+      <div class="esqueleto"></div>
+      <div class="esqueleto"></div>
+      <div class="esqueleto"></div>
+    </div>
+
+    <div id="lista-periodos"></div>
+
+    <div id="estado-vazio" class="estado-vazio" hidden>
+      <p>Nenhuma matéria cadastrada ainda.</p>
+      <p>Adicione a primeira acima para começar a acompanhar seu CR.</p>
+    </div>
+  </main>
 
   <script type="module" src="/main.js"></script>
 </body>

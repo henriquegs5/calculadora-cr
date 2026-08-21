@@ -1,0 +1,20 @@
+# .gitignore
+
+# dependencias instaladas -- reconstruidas com "npm install" a partir do package.json
+node_modules/
+
+# build de producao
+dist/
+
+# variaveis de ambiente com credenciais reais -- NUNCA commitar isso
+.env
+.env.local
+
+# artefatos de teste local do C (o .gitignore nao impede o .c, so os binarios compilados)
+teste
+teste.exe
+*.o
+
+# arquivos de sistema
+.DS_Store
+Thumbs.db

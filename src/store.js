@@ -1,3 +1,4 @@
+// store.js
 // Camada que amarra tudo: mantem o estado em memoria, orquestra o calculo no wasm
 // e expoe as operacoes que a interface vai consumir.
 //
@@ -6,7 +7,14 @@
 // sem ida e volta ao banco.
 
 import { chamarCalcularTudo } from './wasm.js';
-import { materiasParaString, parseResultado, STATUS } from './formato.js';
+import {
+  materiasParaString,
+  parseResultado,
+  situacao,
+  ehEmpate,
+  NOTA_APROVACAO,
+  STATUS,
+} from './formato.js';
 import { validarLista } from './validacao.js';
 import * as db from './supabase.js';
 
@@ -42,6 +50,11 @@ export function obterEstado() {
 // CALCULO
 // ---------------------------------------------------------------
 
+const rodarWasm = async (materias) =>
+  parseResultado(await chamarCalcularTudo(materiasParaString(materias)));
+
+const temEscolha = (m) => m.media_ajustada !== null && m.media_ajustada !== undefined;
+
 // Roda o calculo no wasm em cima de uma lista qualquer de materias.
 // Nao mexe no estado -- e usado tanto pelo fluxo normal quanto pela simulacao.
 export async function calcular(materias) {
@@ -54,9 +67,40 @@ export async function calcular(materias) {
     );
   }
 
-  const entrada = materiasParaString(materias);
-  const saida = await chamarCalcularTudo(entrada);
-  return parseResultado(saida);
+  const resultado = await rodarWasm(materias);
+
+  // Segunda passada, com media_ajustada zerada: e ela que devolve o valor CHEIO
+  // da media (8,85). Sem isso nao ha como saber que houve empate depois que o
+  // usuario escolheu 8,8 -- com a escolha aplicada a saida do C nao empata mais
+  // e as setas de arredondamento desapareceriam da linha.
+  // So roda quando existe alguma escolha salva; sem nenhuma, as duas passadas
+  // dariam exatamente o mesmo resultado.
+  const cheio = materias.some(temEscolha)
+    ? await rodarWasm(materias.map((m) => ({ ...m, media_ajustada: null })))
+    : resultado;
+
+  // O C nao conhece ids -- ele so devolve nome/notas/status. Sem reatar o id aqui,
+  // a interface nao consegue ligar uma linha calculada de volta ao registro do banco
+  // (excluir, editar nota). A chave nome+periodo e segura porque o schema tem
+  // unique (user_id, nome, periodo).
+  const porChave = new Map(materias.map((m) => [`${m.nome}|${m.periodo}`, m]));
+
+  resultado.materias = resultado.materias.map((m, i) => {
+    // a ordem de saida do C espelha a de entrada, entao o indice serve de
+    // reserva se a chave nome|periodo nao bater (nao deveria acontecer)
+    const origem = porChave.get(`${m.nome}|${m.periodo}`) ?? materias[i] ?? {};
+
+    return {
+      ...m,
+      id: origem.id ?? null,
+      // escolha de arredondamento persistida (null = nenhuma escolha feita)
+      mediaAjustada: temEscolha(origem) ? origem.media_ajustada : null,
+      // media sem a escolha aplicada: base pra detectar o empate e montar as opcoes
+      mediaCheia: cheio.materias[i]?.mediafinal ?? m.mediafinal,
+    };
+  });
+
+  return resultado;
 }
 
 // Recalcula usando o estado atual e guarda o resultado.
@@ -75,11 +119,21 @@ export async function carregar() {
 
   try {
     estado.materias = await db.listarMaterias();
-    await recalcular();
+    estado.resultado = await calcular(estado.materias);
   } finally {
+    // so desliga o carregando depois do calculo, senao a interface pisca
+    // um estado vazio entre "carregou do banco" e "calculou o CR"
     estado.carregando = false;
     notificar();
   }
+}
+
+// Descarta o estado ao deslogar, pra sessao seguinte nao comecar vendo
+// o boletim de quem saiu.
+export function limpar() {
+  estado.materias = [];
+  estado.resultado = null;
+  estado.carregando = false;
 }
 
 export async function adicionarMateria(materia) {
@@ -89,11 +143,28 @@ export async function adicionarMateria(materia) {
   return criada;
 }
 
+const CAMPOS_NOTA = ['p1', 'p2', 'pf'];
+
 export async function editarMateria(id, campos) {
-  const atualizada = await db.atualizarMateria(id, campos);
+  // Mexer em nota invalida a escolha de arredondamento: as opcoes derivam da
+  // media calculada, e 8,9 nao e opcao valida pra uma media que virou 7,2.
+  // A regra fica aqui, e nao em quem chama, pra nao dar pra esquecer dela.
+  const mexeuEmNota = CAMPOS_NOTA.some((campo) => campo in campos);
+  const alvo =
+    mexeuEmNota && !('media_ajustada' in campos)
+      ? { ...campos, media_ajustada: null }
+      : campos;
+
+  const atualizada = await db.atualizarMateria(id, alvo);
   estado.materias = estado.materias.map((m) => (m.id === id ? atualizada : m));
   await recalcular();
   return atualizada;
+}
+
+// Grava a escolha do usuario num empate de arredondamento.
+// `valor` null significa "sem escolha": volta a valer a media cheia do C.
+export function definirMediaAjustada(id, valor) {
+  return editarMateria(id, { media_ajustada: valor });
 }
 
 export async function removerMateria(id) {
@@ -109,11 +180,16 @@ export async function removerMateria(id) {
 // Calcula "e se" sem tocar no banco nem no estado.
 // `alteracoes` e um objeto { [idDaMateria]: { p1?, p2?, pf? } }.
 //
-// Ex: simular({ 12: { pf: 8.5 }, 15: { p2: 6 } })
+// Ex: simular({ 12: { pf: 8.5 } })
 export async function simular(alteracoes) {
-  const materiasSimuladas = estado.materias.map((m) =>
-    alteracoes[m.id] ? { ...m, ...alteracoes[m.id] } : m
-  );
+  const materiasSimuladas = estado.materias.map((m) => {
+    const mudanca = alteracoes[m.id];
+    if (!mudanca) return m;
+
+    // mesma regra do editarMateria: nota nova descarta o arredondamento antigo
+    const mexeuEmNota = CAMPOS_NOTA.some((campo) => campo in mudanca);
+    return { ...m, ...mudanca, media_ajustada: mexeuEmNota ? null : m.media_ajustada };
+  });
 
   return calcular(materiasSimuladas);
 }
@@ -158,12 +234,55 @@ export async function notaNecessariaPara(idMateria, campo, crAlvo, opcoes = {}) 
 }
 
 // ---------------------------------------------------------------
+// ORDENACAO
+// ---------------------------------------------------------------
+
+export const COLUNAS_ORDENAVEIS = ['p1', 'p2', 'pf', 'media'];
+
+const porNome = (a, b) => a.nome.localeCompare(b.nome, 'pt-BR');
+
+// Ciclo de um clique no cabecalho de coluna:
+//   1o clique -> decrescente
+//   2o clique -> crescente
+//   3o clique -> null, que e a ordem alfabetica padrao
+export function proximaOrdem(ordem, coluna) {
+  if (!ordem || ordem.coluna !== coluna) return { coluna, direcao: 'desc' };
+  if (ordem.direcao === 'desc') return { coluna, direcao: 'asc' };
+  return null;
+}
+
+// `ordem` null (ou sem coluna) devolve a ordem alfabetica.
+export function ordenarMaterias(materias, ordem) {
+  const lista = [...materias];
+
+  if (!ordem || !ordem.coluna) return lista.sort(porNome);
+
+  const ler = (m) => (ordem.coluna === 'media' ? m.mediafinal : m[ordem.coluna]);
+
+  return lista.sort((a, b) => {
+    const va = ler(a);
+    const vb = ler(b);
+
+    // Nulo vai pro fim nas DUAS direcoes: quem nao tem nota nessa coluna nao
+    // deve liderar o crescente so por falta de valor. Nao vale na alfabetica.
+    if (va === null && vb === null) return porNome(a, b);
+    if (va === null) return 1;
+    if (vb === null) return -1;
+    if (va === vb) return porNome(a, b);
+
+    return ordem.direcao === 'desc' ? vb - va : va - vb;
+  });
+}
+
+// ---------------------------------------------------------------
 // ORGANIZACAO PRA EXIBICAO
 // ---------------------------------------------------------------
 
 // Agrupa o resultado por periodo, em ordem crescente, ja com o CR de cada um.
-// Devolve: [{ periodo, materias: [...], cr }]
-export function agruparPorPeriodo(resultado) {
+// `ordens` e opcional: um Map periodo -> { coluna, direcao }, porque a ordenacao
+// e por periodo e nao global (clicar no periodo 2 nao afeta os outros).
+// Devolve: [{ periodo, materias, cr, crAcumulado }]
+export function agruparPorPeriodo(resultado, ordens = null) {
   if (!resultado) return [];
 
   const grupos = new Map();
@@ -177,8 +296,9 @@ export function agruparPorPeriodo(resultado) {
     .sort((a, b) => a[0] - b[0])
     .map(([periodo, materias]) => ({
       periodo,
-      materias,
+      materias: ordenarMaterias(materias, ordens?.get(periodo) ?? null),
       cr: resultado.crPorPeriodo[periodo] ?? null,
+      crAcumulado: resultado.crAcumuladoPorPeriodo[periodo] ?? null,
     }));
 }
 
@@ -190,19 +310,85 @@ export function pendentes(resultado) {
   );
 }
 
-// Classificacao de aprovacao/reprovacao. So faz sentido pra materias FINAL --
-// PARCIAL/AGUARDANDO_PF ainda nao tem nota fechada pra julgar.
-// Decisao de exibicao pura: o C nao sabe (nem precisa saber) o que e "reprovado".
-export const NOTA_APROVACAO = 5;
+// A regra de aprovacao mora em formato.js (modulo puro, sem dependencia de rede).
+// Reexportada aqui por conveniencia de quem ja consome o store.
+export { situacao, NOTA_APROVACAO };
 
-export function situacao(materia) {
-  if (materia.status !== STATUS.FINAL) return null;
-  return materia.mediafinal < NOTA_APROVACAO ? 'REPROVADO' : 'APROVADO';
-}
-
-// Atalho pra pegar so as reprovadas do resultado -- pra você sinalizar na tela
+// Atalho pra pegar so as reprovadas do resultado -- pra sinalizar na tela
 // quais precisam ser recadastradas num periodo seguinte.
 export function reprovadas(resultado) {
   if (!resultado) return [];
   return resultado.materias.filter((m) => situacao(m) === 'REPROVADO');
+}
+
+// Materias com empate de arredondamento em aberto: a media caiu em x,x5 e o
+// usuario ainda nao decidiu se sobe ou desce.
+export function empatesEmAberto(resultado) {
+  if (!resultado) return [];
+  return resultado.materias.filter((m) => ehEmpate(m.mediaCheia) && m.mediaAjustada === null);
+}
+
+// ---------------------------------------------------------------
+// ESTATISTICAS
+// ---------------------------------------------------------------
+
+const RANKING_MAX = 5;
+
+// Tudo aqui e derivado do que o C ja devolveu: ordenacao, contagem e diferenca.
+// Nenhuma media e nenhum CR e recalculado em JS.
+export function estatisticas(resultado) {
+  if (!resultado || resultado.materias.length === 0) return null;
+
+  const materias = resultado.materias;
+
+  const serie = Object.keys(resultado.crPorPeriodo)
+    .map(Number)
+    .sort((a, b) => a - b)
+    .map((periodo) => ({
+      periodo,
+      cr: resultado.crPorPeriodo[periodo] ?? null,
+      acumulado: resultado.crAcumuladoPorPeriodo[periodo] ?? null,
+    }));
+
+  // Ranking de materias: PARCIAL e AGUARDANDO_PF ENTRAM, pra dar pra simular
+  // com nota em andamento. So SEM_NOTAS sai, porque nao tem valor nenhum.
+  // A marca `provisoria` existe pra interface poder distinguir: uma materia com
+  // so a P1 = 10 lidera o ranking sem ter terminado.
+  const melhoresMedias = materias
+    .filter((m) => m.status !== STATUS.SEM_NOTAS && m.mediafinal !== null)
+    .sort((a, b) => b.mediafinal - a.mediafinal || porNome(a, b))
+    .slice(0, RANKING_MAX)
+    .map((m) => ({ ...m, provisoria: m.status !== STATUS.FINAL }));
+
+  const melhoresPeriodos = serie
+    .filter((p) => p.cr !== null)
+    .sort((a, b) => b.cr - a.cr || a.periodo - b.periodo)
+    .slice(0, RANKING_MAX);
+
+  const concluidas = materias.filter((m) => m.status === STATUS.FINAL).length;
+
+  // "aprovadas sem PF": fechou no >= 7 da parcial, sem precisar de prova final
+  const aprovadasSemPf = materias.filter(
+    (m) => m.status === STATUS.FINAL && m.pf === null && situacao(m) === 'APROVADO'
+  ).length;
+
+  // Variacao do CR acumulado do ultimo periodo frente ao anterior: e o numero
+  // que responde "estou subindo ou descendo?". Usa o acumulado, e nao o CR do
+  // periodo, porque e o acumulado que representa o CR do curso.
+  const comAcumulado = serie.filter((p) => p.acumulado !== null);
+  const ultimo = comAcumulado.at(-1) ?? null;
+  const anterior = comAcumulado.at(-2) ?? null;
+
+  return {
+    serie,
+    melhoresMedias,
+    melhoresPeriodos,
+    totalMaterias: materias.length,
+    concluidas,
+    aprovadasSemPf,
+    pendentes: materias.length - concluidas,
+    variacaoCr: ultimo && anterior ? ultimo.acumulado - anterior.acumulado : null,
+    periodoAtual: ultimo?.periodo ?? null,
+    periodoAnterior: anterior?.periodo ?? null,
+  };
 }

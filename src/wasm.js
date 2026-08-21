@@ -1,29 +1,15 @@
 // Ponte entre o JS e o módulo C compilado pra WebAssembly.
 // Responsável por: carregar o módulo, alocar/liberar memória e chamar calcularTudo.
 
+import criarModuloCalculadora from '../calculadora_cr.js';
+
 let modulePromise = null;
 
 // Carrega o módulo wasm uma única vez e reaproveita nas chamadas seguintes.
-// O emcc gera um global `Module` que só fica utilizável depois do runtime inicializar.
 export function carregarWasm() {
-  if (modulePromise) return modulePromise;
-
-  modulePromise = new Promise((resolve, reject) => {
-    if (typeof Module === 'undefined') {
-      reject(new Error('Module nao encontrado. Inclua calculadora_cr.js antes deste script.'));
-      return;
-    }
-
-    // se o runtime ja estiver pronto, resolve na hora
-    if (Module.calledRun) {
-      resolve(Module);
-      return;
-    }
-
-    Module.onRuntimeInitialized = () => resolve(Module);
-    Module.onAbort = (motivo) => reject(new Error(`wasm abortou: ${motivo}`));
-  });
-
+  if (!modulePromise) {
+    modulePromise = criarModuloCalculadora();
+  }
   return modulePromise;
 }
 

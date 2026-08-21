@@ -1,96 +1,223 @@
-// Ponto de entrada minimo, sem estilo -- so pra validar que store.js + auth.js
-// funcionam de ponta a ponta antes de investir tempo em layout de verdade.
+// main.js
+// Ponto de entrada: liga eventos, autenticacao e o store a interface.
+// A construcao do DOM em si mora em src/render.js.
+//
+// Detalhe que importa: a lista e reconciliada por id em vez de recriada do
+// zero visualmente. Sem isso, toda animacao de entrada tocaria de novo a cada
+// mudanca e a tela inteira "piscaria" ao adicionar uma unica materia.
 
 import * as auth from './src/auth.js';
 import * as store from './src/store.js';
+import { el, criarPeriodo } from './src/render.js';
 
 const $ = (id) => document.getElementById(id);
+
+const reduzirMovimento = () =>
+  window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+const espera = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // ---------------------------------------------------------------
 // AUTENTICACAO
 // ---------------------------------------------------------------
 
-$('btnEntrar').onclick = async () => {
+function avisar(mensagem, tipo = 'erro') {
+  const node = $('aviso-auth');
+  node.textContent = mensagem;
+  node.className = `aviso-auth ${tipo === 'erro' ? 'e-erro' : 'e-sucesso'}`;
+  node.hidden = false;
+}
+
+const limparAviso = () => { $('aviso-auth').hidden = true; };
+
+// Troca o rotulo do botao por um spinner enquanto a acao roda.
+async function comCarregamento(botao, acao) {
+  const original = botao.textContent;
+  botao.disabled = true;
+  botao.textContent = '';
+  botao.append(el('span', { classe: 'girando' }));
+
   try {
-    await auth.entrar($('email').value, $('senha').value);
-  } catch (e) {
-    alert(e.message);
+    return await acao();
+  } finally {
+    botao.disabled = false;
+    botao.textContent = original;
   }
-};
+}
 
-$('btnCadastrar').onclick = async () => {
-  try {
-    await auth.cadastrar($('email').value, $('senha').value);
-    alert('Cadastrado! Verifique seu email se a confirmacao estiver ativa, ou entre direto.');
-  } catch (e) {
-    alert(e.message);
-  }
-};
+$('form-auth').addEventListener('submit', async (evento) => {
+  evento.preventDefault();
+  limparAviso();
 
-$('btnSair').onclick = () => auth.sair();
-
-// alterna as secoes conforme o login muda, e carrega os dados quando logar
-auth.aoMudarAuth(async (usuario) => {
-  $('auth').hidden = !!usuario;
-  $('app').hidden = !usuario;
-
-  if (usuario) {
+  await comCarregamento($('btnEntrar'), async () => {
     try {
-      await store.carregar();
+      await auth.entrar($('email').value, $('senha').value);
     } catch (e) {
-      alert(e.message);
+      avisar(e.message);
     }
-  }
+  });
 });
 
-// ---------------------------------------------------------------
-// CADASTRO DE MATERIA
-// ---------------------------------------------------------------
+$('btnCadastrar').addEventListener('click', async () => {
+  limparAviso();
 
-$('btnAdicionar').onclick = async () => {
-  try {
-    await store.adicionarMateria({
-      nome: $('nome').value,
-      peso: Number($('peso').value),
-      periodo: Number($('periodo').value),
-      p1: $('p1').value || null,
-      p2: $('p2').value || null,
-      pf: $('pf').value || null,
-    });
+  await comCarregamento($('btnCadastrar'), async () => {
+    try {
+      await auth.cadastrar($('email').value, $('senha').value);
+      avisar('Conta criada. Se a confirmação por email estiver ativa, confirme antes de entrar.', 'sucesso');
+    } catch (e) {
+      avisar(e.message);
+    }
+  });
+});
 
-    $('nome').value = '';
-    $('p1').value = '';
-    $('p2').value = '';
-    $('pf').value = '';
-  } catch (e) {
-    alert(e.message);
-  }
-};
+$('btnSair').addEventListener('click', () => auth.sair());
 
-// ---------------------------------------------------------------
-// RENDER (bem cru, so texto -- so pra ver que os dados chegam certos)
-// ---------------------------------------------------------------
+auth.aoMudarAuth(async (usuario) => {
+  $('tela-auth').hidden = !!usuario;
+  $('app').hidden = !usuario;
 
-store.inscrever((estado) => {
-  if (!estado.resultado) {
-    $('saida').textContent = estado.carregando ? 'Carregando...' : 'Sem dados ainda.';
+  if (!usuario) {
+    idsRenderizados.clear();
+    crAnterior = null;
     return;
   }
 
+  try {
+    await store.carregar();
+  } catch (e) {
+    avisar(e.message);
+  }
+});
+
+// ---------------------------------------------------------------
+// CADASTRO
+// ---------------------------------------------------------------
+
+$('form-nova-materia').addEventListener('submit', async (evento) => {
+  evento.preventDefault();
+
+  const dados = {
+    nome: $('nome').value.trim(),
+    peso: Number($('peso').value),
+    periodo: Number($('periodo').value),
+    p1: $('p1').value || null,
+    p2: $('p2').value || null,
+    pf: $('pf').value || null,
+  };
+
+  await comCarregamento($('btnAdicionar'), async () => {
+    try {
+      await store.adicionarMateria(dados);
+      evento.target.reset();
+      $('nome').focus(); // permite cadastrar varias seguidas sem sair do teclado
+    } catch (e) {
+      alert(e.message);
+    }
+  });
+});
+
+// ---------------------------------------------------------------
+// EXCLUSAO -- anima a saida antes de confirmar no banco
+// ---------------------------------------------------------------
+
+async function removerMateria(id, linha) {
+  linha.classList.add('saindo');
+  idsRenderizados.delete(id);
+
+  if (!reduzirMovimento()) await espera(280);
+
+  try {
+    await store.removerMateria(id);
+  } catch (e) {
+    linha.classList.remove('saindo');
+    idsRenderizados.add(id);
+    alert(e.message);
+  }
+}
+
+// ---------------------------------------------------------------
+// CONTADOR DO CR
+// ---------------------------------------------------------------
+
+let crAnterior = null;
+
+function animarCr(valor) {
+  const node = $('valor-cr');
+  const anel = $('anel-cr');
+
+  const pct = valor === null ? 0 : Math.max(0, Math.min(100, (valor / 10) * 100));
+  anel.style.setProperty('--pct', pct); // o CSS interpola isso via @property
+  anel.setAttribute(
+    'aria-label',
+    valor === null ? 'CR geral indisponível' : `CR geral ${valor.toFixed(2)}`
+  );
+
+  if (valor === null) {
+    node.textContent = '—';
+    crAnterior = null;
+    return;
+  }
+
+  const de = crAnterior;
+  if (reduzirMovimento() || de === null || de === valor) {
+    node.textContent = valor.toFixed(2);
+    crAnterior = valor;
+    return;
+  }
+
+  const inicio = performance.now();
+  const duracao = 750;
+
+  function passo(agora) {
+    const t = Math.min(1, (agora - inicio) / duracao);
+    const suave = 1 - Math.pow(1 - t, 3); // ease-out cubico
+    node.textContent = (de + (valor - de) * suave).toFixed(2);
+    if (t < 1) requestAnimationFrame(passo);
+  }
+
+  requestAnimationFrame(passo);
+  crAnterior = valor;
+}
+
+// ---------------------------------------------------------------
+// RENDER
+// ---------------------------------------------------------------
+
+const idsRenderizados = new Set();
+
+function render(estado) {
+  $('carregando').hidden = !estado.carregando;
+
+  if (estado.carregando || !estado.resultado) {
+    $('lista-periodos').replaceChildren();
+    $('estado-vazio').hidden = true;
+    return;
+  }
+
+  const materias = estado.resultado.materias;
+
+  // ids que apareceram desde o ultimo render -- so esses animam a entrada
+  const novos = new Set(
+    materias.map((m) => m.id).filter((id) => id !== null && !idsRenderizados.has(id))
+  );
+
   const grupos = store.agruparPorPeriodo(estado.resultado);
 
-  const linhas = grupos.map((g) => {
-    const materiasTexto = g.materias
-      .map((m) => {
-        const sit = store.situacao(m);
-        const sitTexto = sit ? ` [${sit}]` : '';
-        return `  - ${m.nome}: ${m.mediafinal ?? '—'} (${m.status})${sitTexto}`;
-      })
-      .join('\n');
+  $('lista-periodos').replaceChildren(
+    ...grupos.map((grupo, indice) =>
+      criarPeriodo(grupo, { indice, novos, aoRemover: removerMateria })
+    )
+  );
 
-    return `Período ${g.periodo} (CR: ${g.cr ?? '—'})\n${materiasTexto}`;
-  });
+  idsRenderizados.clear();
+  for (const m of materias) if (m.id !== null) idsRenderizados.add(m.id);
 
-  $('saida').textContent =
-    `CR geral: ${estado.resultado.crGeral ?? '—'}\n\n` + linhas.join('\n\n');
-});
+  const total = materias.length;
+  $('contagem-materias').textContent = `${total} ${total === 1 ? 'matéria' : 'matérias'}`;
+  $('estado-vazio').hidden = total > 0;
+
+  animarCr(estado.resultado.crGeral);
+}
+
+store.inscrever(render);
