@@ -3,12 +3,21 @@
 // A construcao do DOM em si mora em src/render.js.
 //
 // Detalhe que importa: a lista e reconciliada por id em vez de recriada do
-// zero visualmente. Sem isso, toda animacao de entrada tocaria de novo a cada
-// mudanca e a tela inteira "piscaria" ao adicionar uma unica materia.
+// zero. Sem isso, toda animacao de entrada tocaria de novo a cada mudanca e a
+// tela inteira "piscaria" ao lancar uma unica nota.
 
 import * as auth from './src/auth.js';
 import * as store from './src/store.js';
-import { el, criarPeriodo } from './src/render.js';
+import { validarMateria } from './src/validacao.js';
+import {
+  el,
+  criarLinha,
+  criarLinhaEdicao,
+  criarPeriodo,
+  criarBlocoConsolidado,
+  criarFormularioMateria,
+  criarPainelEstatisticas,
+} from './src/render.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -18,7 +27,7 @@ const reduzirMovimento = () =>
 const espera = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // ---------------------------------------------------------------
-// AUTENTICACAO
+// AVISOS
 // ---------------------------------------------------------------
 
 function avisar(mensagem, tipo = 'erro') {
@@ -29,6 +38,28 @@ function avisar(mensagem, tipo = 'erro') {
 }
 
 const limparAviso = () => { $('aviso-auth').hidden = true; };
+
+// Falha dentro do app (salvar nota, excluir, ajustar media) aparece num aviso
+// discreto, e nao num alert: o alert bloqueia a pagina e joga fora o contexto
+// visual de onde o erro aconteceu.
+let toast = null;
+let timerToast = null;
+
+function avisarApp(mensagem) {
+  if (!toast) {
+    toast = el('div', {
+      classe: 'toast',
+      attrs: { role: 'status', 'aria-live': 'polite' },
+    });
+    document.body.append(toast);
+  }
+
+  toast.textContent = mensagem;
+  toast.classList.add('visivel');
+
+  clearTimeout(timerToast);
+  timerToast = setTimeout(() => toast.classList.remove('visivel'), 4600);
+}
 
 // Troca o rotulo do botao por um spinner enquanto a acao roda.
 async function comCarregamento(botao, acao) {
@@ -44,6 +75,10 @@ async function comCarregamento(botao, acao) {
     botao.textContent = original;
   }
 }
+
+// ---------------------------------------------------------------
+// AUTENTICACAO
+// ---------------------------------------------------------------
 
 $('form-auth').addEventListener('submit', async (evento) => {
   evento.preventDefault();
@@ -78,49 +113,146 @@ auth.aoMudarAuth(async (usuario) => {
   $('app').hidden = !usuario;
 
   if (!usuario) {
-    idsRenderizados.clear();
-    crAnterior = null;
+    // sessao seguinte nao comeca vendo restos do boletim de quem saiu
+    store.limpar();
+    zerarUi();
     return;
   }
 
   try {
     await store.carregar();
   } catch (e) {
-    avisar(e.message);
+    avisarApp(e.message);
   }
 });
 
 // ---------------------------------------------------------------
-// CADASTRO
+// ESTADO DE INTERFACE
+// ---------------------------------------------------------------
+// Nada aqui vai pro banco: ordenacao, filtro do grafico e linha em edicao sao
+// estado de tela e nao sobrevivem ao recarregamento -- de proposito.
+
+// Ordenacao e POR PERIODO, nao global: clicar no cabecalho do periodo 2 nao
+// pode reordenar o periodo 1.
+const ordensPorPeriodo = new Map(); // periodo -> { coluna, direcao }
+
+// A visao consolidada e um bloco unico, entao tem um estado so.
+let ordemConsolidada = null;
+
+let filtroSerie = 'ambas';
+
+let editando = null;      // id da materia com a linha aberta em edicao
+let linhaEdicao = null;   // o no dela, reaproveitado entre renderizacoes
+
+// reconciliacao
+const idsRenderizados = new Set();
+const cacheLinhas = new Map();  // id -> { assinatura, node }
+const secoesVistas = new Set(); // periodos (ou 'consolidado') que ja entraram
+let animarGrafico = true;
+let crAnterior = null;
+
+function zerarUi() {
+  idsRenderizados.clear();
+  cacheLinhas.clear();
+  secoesVistas.clear();
+  ordensPorPeriodo.clear();
+  ordemConsolidada = null;
+  editando = null;
+  linhaEdicao = null;
+  animarGrafico = true;
+  crAnterior = null;
+  fecharForm();
+  $('lista-periodos').replaceChildren();
+  $('painel-stats').replaceChildren();
+  $('estado-vazio').hidden = true;
+  $('contagem-materias').textContent = '0 matérias';
+  animarCr(null);
+}
+
+// ---------------------------------------------------------------
+// VISOES  (por periodo / consolidada)
 // ---------------------------------------------------------------
 
-$('form-nova-materia').addEventListener('submit', async (evento) => {
-  evento.preventDefault();
+const ROTA_CONSOLIDADO = '#/consolidado';
 
-  const dados = {
-    nome: $('nome').value.trim(),
-    peso: Number($('peso').value),
-    periodo: Number($('periodo').value),
-    p1: $('p1').value || null,
-    p2: $('p2').value || null,
-    pf: $('pf').value || null,
-  };
+const visaoAtual = () =>
+  location.hash === ROTA_CONSOLIDADO ? 'consolidado' : 'periodos';
 
-  await comCarregamento($('btnAdicionar'), async () => {
-    try {
-      await store.adicionarMateria(dados);
-      evento.target.reset();
-      $('nome').focus(); // permite cadastrar varias seguidas sem sair do teclado
-    } catch (e) {
-      alert(e.message);
-    }
-  });
+function atualizarNav(visao) {
+  for (const [id, alvo] of [['link-periodos', 'periodos'], ['link-consolidado', 'consolidado']]) {
+    const link = $(id);
+    link.classList.toggle('ativo', alvo === visao);
+    if (alvo === visao) link.setAttribute('aria-current', 'page');
+    else link.removeAttribute('aria-current');
+  }
+}
+
+window.addEventListener('hashchange', () => {
+  // trocar de visao troca o bloco inteiro: deixar a entrada animar de novo
+  // ajuda a entender que a tela mudou
+  secoesVistas.clear();
+  editando = null;
+  linhaEdicao = null;
+  renderizar();
 });
 
 // ---------------------------------------------------------------
-// EXCLUSAO -- anima a saida antes de confirmar no banco
+// FORMULARIO DE CRIACAO  (painel expansivel)
 // ---------------------------------------------------------------
 
+const formMateria = criarFormularioMateria({
+  aoSubmeter: adicionar,
+  aoCancelar: () => fecharForm({ devolverFoco: true }),
+});
+$('painel-form').append(formMateria.form);
+
+function abrirForm() {
+  $('painel-form').hidden = false;
+  $('btnAbrirForm').setAttribute('aria-expanded', 'true');
+  formMateria.mostrarErro(null);
+  formMateria.focar();
+}
+
+function fecharForm({ devolverFoco = false } = {}) {
+  $('painel-form').hidden = true;
+  $('btnAbrirForm').setAttribute('aria-expanded', 'false');
+  if (devolverFoco) $('btnAbrirForm').focus();
+}
+
+$('btnAbrirForm').addEventListener('click', () => {
+  if ($('painel-form').hidden) abrirForm();
+  else fecharForm({ devolverFoco: true });
+});
+
+async function adicionar(dados) {
+  formMateria.mostrarErro(null);
+
+  // Validar antes de chamar o banco: o unico caminho de erro comum aqui e
+  // esquecer nome ou periodo, e mostrar isso no proprio painel e mais direto
+  // que esperar a ida e volta.
+  const { valido, erros } = validarMateria(dados);
+  if (!valido) {
+    formMateria.mostrarErro(erros.join(' '));
+    return;
+  }
+
+  await comCarregamento(formMateria.botao, async () => {
+    try {
+      await store.adicionarMateria(dados);
+      formMateria.limpar();
+      formMateria.focar(); // permite cadastrar varias seguidas sem sair do teclado
+    } catch (e) {
+      formMateria.mostrarErro(e.message);
+    }
+  });
+}
+
+// ---------------------------------------------------------------
+// ACOES DA LINHA
+// ---------------------------------------------------------------
+
+// Exclusao: anima a saida antes de confirmar no banco, e desfaz a animacao
+// se o banco recusar.
 async function removerMateria(id, linha) {
   linha.classList.add('saindo');
   idsRenderizados.delete(id);
@@ -129,18 +261,105 @@ async function removerMateria(id, linha) {
 
   try {
     await store.removerMateria(id);
+    cacheLinhas.delete(id);
   } catch (e) {
     linha.classList.remove('saindo');
     idsRenderizados.add(id);
-    alert(e.message);
+    avisarApp(e.message);
   }
+}
+
+function iniciarEdicao(materia) {
+  editando = materia.id;
+  linhaEdicao = null; // forca a montagem do no de edicao na proxima passada
+  renderizar();
+}
+
+function cancelarEdicao() {
+  editando = null;
+  linhaEdicao = null;
+  renderizar(); // a linha volta do cache, com os valores salvos
+}
+
+// Peso vazio cai no padrao em vez de virar erro: e o mesmo tratamento do
+// cadastro, onde o campo tambem e opcional.
+const PESO_PADRAO_EDICAO = 1;
+
+async function confirmarEdicao(materia, valores) {
+  const campos = {
+    p1: valores.p1,
+    p2: valores.p2,
+    pf: valores.pf,
+    peso: valores.peso === null || Number.isNaN(valores.peso)
+      ? PESO_PADRAO_EDICAO
+      : valores.peso,
+  };
+
+  const { valido, erros } = validarMateria({ ...materia, ...campos });
+  if (!valido) {
+    avisarApp(erros.join(' '));
+    return;
+  }
+
+  editando = null;
+  linhaEdicao = null;
+  cacheLinhas.delete(materia.id);
+
+  try {
+    // store.editarMateria zera a media_ajustada sozinho quando uma nota muda:
+    // as opcoes de arredondamento derivam da media calculada, e 8,9 nao e
+    // opcao valida pra uma media que virou 7,2.
+    await store.editarMateria(materia.id, campos);
+  } catch (e) {
+    avisarApp(e.message);
+    renderizar();
+  }
+}
+
+// Escolha do usuario num empate de arredondamento (x,x5). `valor` null volta
+// a valer a media cheia devolvida pelo C.
+async function ajustarMedia(id, valor) {
+  try {
+    await store.definirMediaAjustada(id, valor);
+  } catch (e) {
+    avisarApp(e.message);
+  }
+}
+
+const acoesLinha = {
+  aoRemover: removerMateria,
+  aoEditar: iniciarEdicao,
+  aoAjustar: ajustarMedia,
+};
+
+// ---------------------------------------------------------------
+// ORDENACAO
+// ---------------------------------------------------------------
+
+function ordenarPeriodo(periodo, coluna) {
+  const proxima = store.proximaOrdem(ordensPorPeriodo.get(periodo) ?? null, coluna);
+
+  if (proxima) ordensPorPeriodo.set(periodo, proxima);
+  else ordensPorPeriodo.delete(periodo); // volta pra alfabetica
+
+  renderizar();
+}
+
+function ordenarConsolidado(coluna) {
+  ordemConsolidada = store.proximaOrdem(ordemConsolidada, coluna);
+  renderizar();
+}
+
+function trocarFiltroSerie(id) {
+  if (id === filtroSerie) return;
+  filtroSerie = id;
+  animarGrafico = true; // serie nova: vale redesenhar o traco
+  renderizar();
 }
 
 // ---------------------------------------------------------------
 // CONTADOR DO CR
 // ---------------------------------------------------------------
-
-let crAnterior = null;
 
 function animarCr(valor) {
   const node = $('valor-cr');
@@ -181,16 +400,77 @@ function animarCr(valor) {
 }
 
 // ---------------------------------------------------------------
+// RECONCILIACAO
+// ---------------------------------------------------------------
+
+// Assinatura do que a linha DESENHA. Se nada mudou, o no que ja esta na tela
+// e devolvido intacto: e isso que impede a animacao de entrada de tocar de
+// novo (e o foco de se perder) a cada recalculo.
+const assinaturaLinha = (m, mostrarPeriodo) =>
+  [
+    m.nome, m.peso, m.p1, m.p2, m.pf, m.periodo,
+    m.mediafinal, m.mediaCheia, m.mediaAjustada, m.status,
+    mostrarPeriodo ? 1 : 0,
+    // separador: sem ele o nome "A" com peso 1 colidiria com o nome "A1"
+  ].join('|');
+
+function montarLinha(materia, opcoes) {
+  // linha aberta em edicao: o no e criado uma vez e reaproveitado, senao cada
+  // recalculo apagaria o que ja foi digitado
+  if (materia.id !== null && materia.id === editando) {
+    if (!linhaEdicao) {
+      linhaEdicao = criarLinhaEdicao(materia, {
+        mostrarPeriodo: opcoes.mostrarPeriodo,
+        aoConfirmar: confirmarEdicao,
+        aoCancelar: cancelarEdicao,
+      });
+    }
+    return linhaEdicao;
+  }
+
+  const assinatura = assinaturaLinha(materia, opcoes.mostrarPeriodo);
+  const cache = cacheLinhas.get(materia.id);
+  if (cache && cache.assinatura === assinatura) return cache.node;
+
+  const node = criarLinha(materia, opcoes);
+  if (materia.id !== null) cacheLinhas.set(materia.id, { assinatura, node });
+  return node;
+}
+
+// ---------------------------------------------------------------
 // RENDER
 // ---------------------------------------------------------------
 
-const idsRenderizados = new Set();
+function renderizarStats(resultado) {
+  const painel = $('painel-stats');
+  const stats = store.estatisticas(resultado);
 
-function render(estado) {
+  if (!stats) {
+    painel.replaceChildren();
+    animarGrafico = true; // proxima vez que aparecer, aparece animando
+    return;
+  }
+
+  painel.replaceChildren(
+    criarPainelEstatisticas(stats, {
+      filtro: filtroSerie,
+      aoTrocarFiltro: trocarFiltroSerie,
+      animar: animarGrafico,
+    })
+  );
+  animarGrafico = false;
+}
+
+function renderizar() {
+  const estado = store.obterEstado();
+  const visao = visaoAtual();
+
+  atualizarNav(visao);
   $('carregando').hidden = !estado.carregando;
 
   if (estado.carregando || !estado.resultado) {
     $('lista-periodos').replaceChildren();
+    $('painel-stats').replaceChildren();
     $('estado-vazio').hidden = true;
     return;
   }
@@ -202,13 +482,54 @@ function render(estado) {
     materias.map((m) => m.id).filter((id) => id !== null && !idsRenderizados.has(id))
   );
 
-  const grupos = store.agruparPorPeriodo(estado.resultado);
+  // Ordenar ou trocar de filtro reconstroi a tabela, e o botao clicado
+  // desapareceria com o foco. A ancora data-foco devolve ele depois.
+  const focoAntes = document.activeElement?.getAttribute?.('data-foco') ?? null;
 
-  $('lista-periodos').replaceChildren(
-    ...grupos.map((grupo, indice) =>
-      criarPeriodo(grupo, { indice, novos, aoRemover: removerMateria })
-    )
-  );
+  if (visao === 'consolidado') {
+    // Sem divisao por periodo e sem filtro: quem quer o recorte por periodo
+    // usa a visao principal, que ja e organizada assim.
+    const bloco = materias.length === 0 ? null : criarBlocoConsolidado(
+      store.ordenarMaterias(materias, ordemConsolidada), {
+      ordem: ordemConsolidada,
+      aoOrdenar: ordenarConsolidado,
+      acoes: acoesLinha,
+      novos,
+      montarLinha,
+      animar: !secoesVistas.has('consolidado'),
+    });
+
+    $('lista-periodos').replaceChildren(...(bloco ? [bloco] : []));
+    $('painel-stats').replaceChildren(); // o painel de estatisticas e da visao principal
+
+    secoesVistas.clear();
+    secoesVistas.add('consolidado');
+  } else {
+    const grupos = store.agruparPorPeriodo(estado.resultado, ordensPorPeriodo);
+
+    $('lista-periodos').replaceChildren(
+      ...grupos.map((grupo, indice) =>
+        criarPeriodo(grupo, {
+          indice,
+          novos,
+          ordem: ordensPorPeriodo.get(grupo.periodo) ?? null,
+          aoOrdenar: (coluna) => ordenarPeriodo(grupo.periodo, coluna),
+          acoes: acoesLinha,
+          montarLinha,
+          animar: !secoesVistas.has(grupo.periodo),
+        })
+      )
+    );
+
+    secoesVistas.clear();
+    for (const grupo of grupos) secoesVistas.add(grupo.periodo);
+
+    renderizarStats(estado.resultado);
+  }
+
+  if (focoAntes && (!document.activeElement || document.activeElement === document.body)) {
+    $('app').querySelector(`[data-foco="${CSS.escape(focoAntes)}"]`)?.focus();
+  }
 
   idsRenderizados.clear();
   for (const m of materias) if (m.id !== null) idsRenderizados.add(m.id);
@@ -220,4 +541,5 @@ function render(estado) {
   animarCr(estado.resultado.crGeral);
 }
 
-store.inscrever(render);
+store.inscrever(renderizar);
+renderizar(); // marca a visao ativa na navegacao antes do primeiro carregamento

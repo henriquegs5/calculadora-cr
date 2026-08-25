@@ -25,6 +25,8 @@
   --accent-wash: #e8fafa;
   --danger: #dd4f36;
   --danger-wash: #fdeee9;
+  --aviso: #b8720c;
+  --aviso-wash: #fdf3e3;
 
   --font-display: 'Space Grotesk', system-ui, sans-serif;
   --font-body: 'Inter', system-ui, sans-serif;
@@ -101,6 +103,17 @@ input { font: inherit; }
   to   { background-position: 180% 0; }
 }
 
+@keyframes aparecer {
+  from { opacity: 0; }
+  to   { opacity: 1; }
+}
+
+/* painel de criacao: cresce de cima, como se estivesse dobrado atras do botao */
+@keyframes abrir-painel {
+  from { opacity: 0; transform: translateY(-8px) scale(0.995); }
+  to   { opacity: 1; transform: none; }
+}
+
 /* ===============================================================
    AUTENTICACAO
    =============================================================== */
@@ -128,14 +141,18 @@ input { font: inherit; }
   animation: surgir-escala var(--dur-lento) var(--ease-out) both;
 }
 
-.marca-auth {
+/* a marca tem o mesmo desenho no login e no app: mesmo produto, mesma cara */
+.marca-auth,
+.marca-app {
   font-family: var(--font-display);
   font-weight: 700;
-  font-size: 1.4rem;
   letter-spacing: -0.02em;
   margin: 0 0 3px;
 }
-.marca-auth span { color: var(--accent-deep); }
+.marca-auth { font-size: 1.4rem; }
+.marca-app  { font-size: 1.35rem; }
+.marca-auth span,
+.marca-app span { color: var(--accent-deep); }
 
 .subtitulo-auth {
   color: var(--ink-muted);
@@ -155,7 +172,7 @@ input { font: inherit; }
 }
 
 .campo input,
-.grade-form input {
+.entrada-texto {
   width: 100%;
   padding: 11px 13px;
   border: 1px solid var(--line);
@@ -170,13 +187,15 @@ input { font: inherit; }
 }
 
 .campo input::placeholder,
-.grade-form input::placeholder { color: var(--ink-faint); }
+.entrada-texto::placeholder,
+.entrada-nota::placeholder { color: var(--ink-faint); }
 
 .campo input:hover,
-.grade-form input:hover { border-color: var(--line-strong); }
+.entrada-texto:hover { border-color: var(--line-strong); }
 
 .campo input:focus,
-.grade-form input:focus {
+.entrada-texto:focus,
+.entrada-nota:focus {
   outline: none;
   border-color: var(--accent);
   box-shadow: 0 0 0 3px var(--accent-wash);
@@ -247,6 +266,15 @@ input { font: inherit; }
   background: var(--bg-subtle);
 }
 
+.botao-texto {
+  width: auto;
+  background: none;
+  color: var(--ink-muted);
+  font-weight: 500;
+  padding: 10px 14px;
+}
+.botao-texto:hover:not(:disabled) { color: var(--ink); background: var(--bg-subtle); }
+
 /* girinho de carregamento dentro do botao */
 .girando {
   width: 15px;
@@ -263,7 +291,7 @@ input { font: inherit; }
    =============================================================== */
 
 .pagina {
-  max-width: 880px;
+  max-width: 940px;
   margin: 0 auto;
   padding: 0 24px 96px;
 }
@@ -273,19 +301,18 @@ input { font: inherit; }
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 24px;
-  padding: 36px 0 28px;
+  gap: 20px;
+  flex-wrap: wrap;
+  padding: 30px 0 24px;
   border-bottom: 1px solid var(--line);
-  margin-bottom: 30px;
+  margin-bottom: 26px;
   animation: surgir var(--dur-lento) var(--ease-out) both;
 }
 
-.saudacao {
-  font-family: var(--font-display);
-  font-size: 1.55rem;
-  font-weight: 600;
-  letter-spacing: -0.025em;
-  margin: 0 0 3px;
+.cabecalho-acoes {
+  display: flex;
+  align-items: center;
+  gap: 14px;
 }
 
 .saudacao-sub {
@@ -306,14 +333,51 @@ input { font: inherit; }
 }
 .link-sair:hover { color: var(--ink); }
 
+.botao-adicionar {
+  width: auto;
+  padding: 9px 16px;
+  font-size: 0.85rem;
+  white-space: nowrap;
+}
+
+/* navegacao entre a visao por periodo e a consolidada: segmentado, porque as
+   duas sao o MESMO conteudo em recortes diferentes -- nao paginas distintas */
+.nav-visoes {
+  display: inline-flex;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--line);
+  border-radius: 100px;
+  background: var(--bg-subtle);
+}
+
+.link-visao {
+  padding: 6px 13px;
+  border-radius: 100px;
+  font-size: 0.78rem;
+  font-weight: 500;
+  color: var(--ink-muted);
+  text-decoration: none;
+  white-space: nowrap;
+  transition:
+    background var(--dur-micro) var(--ease-out),
+    color var(--dur-micro) var(--ease-out);
+}
+.link-visao:hover { color: var(--ink); }
+.link-visao.ativo {
+  background: var(--bg);
+  color: var(--ink);
+  box-shadow: 0 1px 2px rgba(14, 20, 23, 0.08);
+}
+
 /* ===============================================================
    ANEL DE CR  (elemento-assinatura)
    =============================================================== */
 
 .anel-cr {
   --pct: 0;
-  width: 112px;
-  height: 112px;
+  width: 108px;
+  height: 108px;
   border-radius: 50%;
   flex-shrink: 0;
   display: grid;
@@ -329,8 +393,8 @@ input { font: inherit; }
 }
 
 .anel-cr-interior {
-  width: 88px;
-  height: 88px;
+  width: 86px;
+  height: 86px;
   border-radius: 50%;
   background: var(--bg);
   display: flex;
@@ -342,7 +406,7 @@ input { font: inherit; }
 .anel-cr-valor {
   font-family: var(--font-mono);
   font-weight: 600;
-  font-size: 1.45rem;
+  font-size: 1.4rem;
   line-height: 1;
   letter-spacing: -0.02em;
   /* tabular-nums impede a largura de "pular" enquanto o numero sobe */
@@ -358,38 +422,471 @@ input { font: inherit; }
 }
 
 /* ===============================================================
-   FORMULARIO
+   PAINEL DE CRIACAO
    =============================================================== */
 
-.form-nova-materia {
+.painel-form {
   border: 1px solid var(--line);
   border-radius: var(--radius);
   padding: 18px;
-  margin-bottom: 30px;
+  margin-bottom: 26px;
   background: var(--bg-subtle);
-  animation: surgir var(--dur-lento) var(--ease-out) both;
-  animation-delay: 60ms;
+  animation: abrir-painel var(--dur-base) var(--ease-out) both;
 }
-
-.form-titulo {
-  font-family: var(--font-display);
-  font-weight: 600;
-  font-size: 0.925rem;
-  letter-spacing: -0.01em;
-  margin: 0 0 14px;
-}
+.painel-form[hidden] { display: none; }
 
 .grade-form {
   display: grid;
-  grid-template-columns: 2.2fr 0.9fr 0.8fr 0.8fr 0.8fr 0.8fr;
-  gap: 9px;
-  margin-bottom: 14px;
+  grid-template-columns: 2.4fr 0.85fr 0.75fr 0.75fr 0.75fr 0.75fr;
+  gap: 10px;
+  align-items: end;
 }
 
-.form-nova-materia .botao {
+.campo-form {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+
+.campo-form-rotulo {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 2px;
+  font-size: 0.7rem;
+  font-weight: 500;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--ink-muted);
+}
+
+.marca-obrigatorio { color: var(--accent-deep); font-weight: 700; }
+
+.form-acoes {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 14px;
+}
+
+.form-acoes .botao-primario {
   width: auto;
   padding: 10px 22px;
   font-size: 0.875rem;
+}
+
+.aviso-form {
+  margin: 12px 0 0;
+  padding: 9px 11px;
+  border-radius: var(--radius-sm);
+  background: var(--danger-wash);
+  color: var(--danger);
+  font-size: 0.82rem;
+  animation: surgir var(--dur-base) var(--ease-out) both;
+}
+.aviso-form[hidden] { display: none; }
+
+/* ===============================================================
+   CAMPOS DE NOTA  (criacao e edicao inline)
+   =============================================================== */
+
+.entrada-nota {
+  width: 100%;
+  min-width: 0;
+  padding: 9px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--font-mono);
+  font-size: 0.85rem;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  transition:
+    border-color var(--dur-micro) var(--ease-out),
+    box-shadow var(--dur-micro) var(--ease-out),
+    background var(--dur-micro) var(--ease-out),
+    color var(--dur-micro) var(--ease-out);
+}
+.entrada-nota:hover:not(:disabled) { border-color: var(--line-strong); }
+
+/* PF fora de jogo: `disabled` de verdade (nao so estilo), apagado e com o
+   motivo no title -- o campo tem que dizer POR QUE nao aceita nota. */
+.entrada-nota:disabled {
+  background: var(--bg-subtle);
+  border-style: dashed;
+  color: var(--ink-faint);
+  cursor: not-allowed;
+}
+
+/* ===============================================================
+   PAINEL DE ESTATISTICAS
+   =============================================================== */
+
+.painel-stats {
+  display: block;
+  animation: surgir var(--dur-lento) var(--ease-out) both;
+  animation-delay: 40ms;
+}
+.painel-stats:empty { display: none; }
+
+.bloco-titulo {
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-size: 0.95rem;
+  letter-spacing: -0.01em;
+  margin: 0;
+}
+
+.cartao-grafico {
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--bg-elevated);
+  padding: 16px 18px 10px;
+  margin-bottom: 14px;
+}
+
+.cartao-cabecalho {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 4px;
+}
+
+.filtro-serie {
+  display: inline-flex;
+  gap: 2px;
+  padding: 2px;
+  background: var(--bg-subtle);
+  border: 1px solid var(--line);
+  border-radius: 100px;
+}
+
+.botao-filtro {
+  border: none;
+  background: none;
+  padding: 5px 11px;
+  border-radius: 100px;
+  font-size: 0.75rem;
+  font-weight: 500;
+  color: var(--ink-muted);
+  white-space: nowrap;
+  transition:
+    background var(--dur-micro) var(--ease-out),
+    color var(--dur-micro) var(--ease-out);
+}
+.botao-filtro:hover { color: var(--ink); }
+.botao-filtro.ativo {
+  background: var(--bg);
+  color: var(--ink);
+  box-shadow: 0 1px 2px rgba(14, 20, 23, 0.08);
+}
+
+/* ---------------------------------------------------------------
+   GRAFICO (SVG na mao)
+   --------------------------------------------------------------- */
+
+.grafico {
+  margin: 0;
+  position: relative;
+}
+
+.grafico-svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  overflow: visible;
+}
+
+.grafico-vazio {
+  color: var(--ink-muted);
+  font-size: 0.875rem;
+  text-align: center;
+  padding: 46px 12px;
+  margin: 0;
+}
+
+/* grade: hairline, um passo atras da superficie -- ela orienta, nao concorre */
+.grade-linha {
+  stroke: var(--line);
+  stroke-width: 1;
+  vector-effect: non-scaling-stroke;
+}
+
+.grade-rotulo {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  fill: var(--ink-faint);
+}
+.grade-rotulo.fim { text-anchor: end; }
+.grade-rotulo.meio { text-anchor: middle; }
+
+.linha {
+  fill: none;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+}
+
+/* acumulado = linha solida no accent (e o CR do curso, a serie principal);
+   periodo = linha fina tracejada, deliberadamente secundaria */
+.serie-acumulado { stroke: var(--accent); }
+.serie-periodo {
+  stroke: var(--ink-faint);
+  stroke-width: 1.25;
+  stroke-dasharray: 5 4;
+}
+
+.ponto { stroke-dasharray: none; }
+.ponto.serie-acumulado { fill: var(--accent); stroke: var(--bg); stroke-width: 2; }
+.ponto.serie-periodo   { fill: var(--ink-faint); stroke: var(--bg); stroke-width: 1.5; r: 3; }
+
+.ponta-rotulo {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  fill: var(--ink);
+}
+
+.chave {
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+
+/* entrada: o acumulado se DESENHA, o resto so aparece. Animar as duas linhas
+   ao mesmo tempo faria o olho nao saber qual seguir. */
+.grafico.animando .linha.serie-acumulado {
+  stroke-dasharray: 1400;
+  stroke-dashoffset: 1400;
+  animation: tracar 900ms var(--ease-out) both;
+}
+.grafico.animando .linha.serie-periodo,
+.grafico.animando .ponta-rotulo {
+  animation: aparecer var(--dur-lento) var(--ease-out) both;
+  animation-delay: 420ms;
+}
+.grafico.animando .ponto {
+  animation: aparecer var(--dur-base) var(--ease-out) both;
+  animation-delay: 560ms;
+}
+
+@keyframes tracar { to { stroke-dashoffset: 0; } }
+
+.grafico-cursor {
+  stroke: var(--line-strong);
+  stroke-width: 1;
+  stroke-dasharray: 3 3;
+  transition: opacity var(--dur-micro) var(--ease-out);
+}
+
+.grafico-alvo {
+  fill: transparent;
+  cursor: crosshair;
+}
+
+.grafico-dica {
+  position: absolute;
+  top: 4px;
+  transform: translateX(-50%);
+  background: var(--bg-elevated);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  padding: 8px 11px;
+  box-shadow: 0 8px 24px -10px rgba(14, 20, 23, 0.3);
+  pointer-events: none;
+  min-width: 128px;
+}
+.grafico-dica[hidden] { display: none; }
+.grafico-dica.a-esquerda { transform: translateX(-100%); }
+
+.dica-titulo {
+  margin: 0 0 5px;
+  font-size: 0.68rem;
+  text-transform: uppercase;
+  letter-spacing: 0.07em;
+  color: var(--ink-faint);
+}
+
+.dica-linha {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 2px;
+  font-size: 0.82rem;
+}
+.dica-linha strong {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+.dica-serie { color: var(--ink-muted); font-size: 0.75rem; }
+
+.grafico-rodape {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 4px 0 6px;
+}
+
+.grafico-legenda {
+  display: flex;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.legenda-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.75rem;
+  color: var(--ink-muted);
+}
+
+.grafico-tabela summary {
+  font-size: 0.75rem;
+  color: var(--ink-muted);
+  cursor: pointer;
+}
+.grafico-tabela summary:hover { color: var(--ink); }
+
+.tabela-serie {
+  border-collapse: collapse;
+  margin-top: 10px;
+  font-size: 0.8rem;
+}
+.tabela-serie th,
+.tabela-serie td {
+  padding: 5px 12px 5px 0;
+  text-align: right;
+  border-bottom: 1px solid var(--line);
+}
+.tabela-serie thead th {
+  font-size: 0.66rem;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--ink-faint);
+  font-weight: 500;
+}
+.tabela-serie tbody th { color: var(--ink-muted); font-weight: 500; }
+.tabela-serie td {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---------------------------------------------------------------
+   TILES E RANKINGS
+   --------------------------------------------------------------- */
+
+.grade-tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+.tile {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--bg-elevated);
+  padding: 11px 13px;
+}
+
+.tile-rotulo {
+  margin: 0 0 4px;
+  font-size: 0.66rem;
+  font-weight: 500;
+  text-transform: uppercase;
+  letter-spacing: 0.07em;
+  color: var(--ink-faint);
+}
+
+.tile-valor {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: 1.15rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+}
+
+.tile-delta {
+  margin: 3px 0 0;
+  font-size: 0.68rem;
+  color: var(--ink-faint);
+}
+.tile-delta.sobe  { color: var(--accent-deep); }
+.tile-delta.desce { color: var(--danger); }
+
+.grade-rankings {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+  margin-bottom: 30px;
+}
+
+.ranking {
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--bg-elevated);
+  padding: 14px 16px 10px;
+}
+
+.ranking-vazio {
+  color: var(--ink-faint);
+  font-size: 0.82rem;
+  margin: 10px 0 6px;
+}
+
+.ranking-lista {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  counter-reset: posicao;
+}
+
+.ranking-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 7px 0;
+  border-bottom: 1px dashed var(--line);
+  counter-increment: posicao;
+}
+.ranking-item:last-child { border-bottom: none; }
+
+.ranking-corpo {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+.ranking-corpo::before {
+  content: counter(posicao);
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  color: var(--ink-faint);
+  width: 12px;
+  flex: none;
+}
+
+.ranking-nome {
+  font-size: 0.85rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ranking-valor {
+  font-family: var(--font-mono);
+  font-weight: 600;
+  font-size: 0.875rem;
+  font-variant-numeric: tabular-nums;
+  flex: none;
 }
 
 /* ===============================================================
@@ -406,6 +903,10 @@ input { font: inherit; }
   animation: surgir var(--dur-base) var(--ease-out) both;
   animation-delay: calc(var(--i, 0) * 55ms);
 }
+
+/* periodo que ja estava na tela: reconstruir a secao nao e motivo pra
+   reanimar. So a primeira aparicao entra. */
+.periodo.sem-entrada { animation: none; }
 
 .periodo-cabecalho {
   display: flex;
@@ -425,6 +926,12 @@ input { font: inherit; }
   margin: 0;
 }
 
+.periodo-crs {
+  display: flex;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
 .periodo-cr {
   font-size: 0.8rem;
   color: var(--ink-muted);
@@ -436,11 +943,23 @@ input { font: inherit; }
   font-weight: 600;
 }
 
-/* cabecalho de colunas: mesma grade das linhas, para alinhar exatamente */
-.materia-cabecalho {
+/* Uma grade so, declarada na tabela: o cabecalho de colunas e as linhas
+   herdam a MESMA definicao, entao nao existe jeito de desalinhar. */
+.materia-tabela {
+  --colunas: 1fr repeat(3, 44px) 92px 96px 58px;
+}
+.materia-tabela.com-periodo {
+  --colunas: 38px 1fr repeat(3, 44px) 92px 96px 58px;
+}
+
+.materia-cabecalho,
+.materia-linha {
   display: grid;
-  grid-template-columns: 1fr repeat(3, 42px) 52px 104px 30px;
+  grid-template-columns: var(--colunas);
   gap: 10px;
+}
+
+.materia-cabecalho {
   padding: 8px 18px 6px;
   border-bottom: 1px solid var(--line);
 }
@@ -454,10 +973,38 @@ input { font: inherit; }
   text-align: right;
 }
 
+.col-ordenavel {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.btn-ordenar {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  background: none;
+  border: none;
+  padding: 0;
+  font-size: 0.63rem;
+  font-weight: 500;
+  text-transform: uppercase;
+  letter-spacing: 0.07em;
+  color: var(--ink-faint);
+  transition: color var(--dur-micro) var(--ease-out);
+}
+.btn-ordenar:hover { color: var(--ink); }
+.btn-ordenar.ativa { color: var(--accent-deep); }
+
+/* triangulo, nao seta: as setas da interface sao as do arredondamento, e ter
+   os dois glifos na mesma linha convidaria a clicar no errado */
+.indicador-ordem {
+  display: inline-block;
+  width: 8px;
+  font-size: 0.7rem;
+  line-height: 1;
+}
+
 .materia-linha {
-  display: grid;
-  grid-template-columns: 1fr repeat(3, 42px) 52px 104px 30px;
-  gap: 10px;
   align-items: center;
   padding: 12px 18px;
   border-bottom: 1px solid var(--line);
@@ -498,6 +1045,13 @@ input { font: inherit; }
   }
 }
 
+.materia-periodo {
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+  color: var(--ink-faint);
+  text-align: right;
+}
+
 .materia-nome {
   font-weight: 500;
   font-size: 0.9rem;
@@ -526,6 +1080,59 @@ input { font: inherit; }
 }
 .materia-media.vazia { color: var(--ink-faint); font-weight: 400; }
 
+/* ---------------------------------------------------------------
+   MEDIA: marca de ajuste e setas de arredondamento
+   --------------------------------------------------------------- */
+
+.celula-media {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 5px;
+}
+
+/* "esse numero foi escolhido, nao so calculado" -- discreto de proposito:
+   quem quer o valor original le no title. */
+.marca-ajuste {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--accent);
+  flex: none;
+}
+
+/* As unicas setas da interface. Ficam sempre visiveis quando existem, e nao
+   so no hover: elas SAO o convite pra resolver o empate -- esconde-las
+   deixaria a media presa em 8,85 sem o usuario saber por que. */
+.ajuste-media {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  flex: none;
+}
+
+.btn-seta {
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 12px;
+  padding: 0;
+  border: none;
+  border-radius: 3px;
+  background: none;
+  color: var(--ink-faint);
+  line-height: 0;
+  transition:
+    color var(--dur-micro) var(--ease-out),
+    background var(--dur-micro) var(--ease-out);
+}
+.btn-seta:hover:not(:disabled) { color: var(--accent-deep); background: var(--accent-wash); }
+.btn-seta:disabled { opacity: 0.3; cursor: not-allowed; }
+
+/* ---------------------------------------------------------------
+   SELOS
+   --------------------------------------------------------------- */
+
 .selo {
   justify-self: start;
   font-size: 0.67rem;
@@ -540,8 +1147,25 @@ input { font: inherit; }
 .selo-reprovado { background: var(--danger-wash); color: var(--danger); }
 .selo-pendente  { background: #eef3f4; color: var(--ink-muted); }
 
-.btn-remover {
+/* no ranking o selo entra dentro de uma linha de texto, entao encolhe */
+.selo-mini {
+  font-size: 0.58rem;
+  padding: 2px 7px;
+  background: var(--aviso-wash);
+  color: var(--aviso);
+}
+
+/* ---------------------------------------------------------------
+   ACOES DA LINHA
+   --------------------------------------------------------------- */
+
+.materia-acoes {
   justify-self: end;
+  display: inline-flex;
+  gap: 2px;
+}
+
+.btn-linha {
   background: none;
   border: none;
   padding: 5px;
@@ -554,14 +1178,85 @@ input { font: inherit; }
     color var(--dur-micro) var(--ease-out),
     background var(--dur-micro) var(--ease-out);
 }
-.materia-linha:hover .btn-remover,
-.btn-remover:focus-visible { opacity: 1; }
+
+.materia-linha:hover .btn-linha,
+.btn-linha:focus-visible { opacity: 1; }
+
+.btn-editar { color: #c9871f; }
+.btn-editar:hover { color: var(--aviso); background: var(--aviso-wash); }
 .btn-remover:hover { color: var(--danger); background: var(--danger-wash); }
 
-/* em telas de toque nao existe hover: o botao fica sempre visivel */
+/* confirmar/cancelar pertencem a uma linha que JA esta aberta em edicao:
+   escondê-los no hover seria esconder a saida do modo */
+.materia-linha.editando .btn-linha { opacity: 1; }
+.btn-confirmar { color: var(--accent-deep); }
+.btn-confirmar:hover { background: var(--accent-wash); }
+.btn-cancelar:hover { color: var(--danger); background: var(--danger-wash); }
+
+/* em telas de toque nao existe hover: os botoes ficam sempre visiveis */
 @media (hover: none) {
-  .btn-remover { opacity: 1; }
+  .btn-linha { opacity: 1; }
 }
+
+/* ---------------------------------------------------------------
+   EDICAO INLINE
+   --------------------------------------------------------------- */
+
+.materia-linha.editando {
+  grid-template-columns: minmax(120px, 1fr) auto auto;
+  align-items: center;
+  background: var(--bg-subtle);
+  padding: 14px 18px;
+}
+
+.grupo-edicao {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.campo-inline {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  width: 66px;
+}
+
+.campo-inline-rotulo {
+  font-size: 0.6rem;
+  font-weight: 500;
+  text-transform: uppercase;
+  letter-spacing: 0.07em;
+  color: var(--ink-faint);
+}
+
+.entrada-peso { text-align: center; }
+
+/* ===============================================================
+   AVISO FLUTUANTE
+   =============================================================== */
+
+.toast {
+  position: fixed;
+  left: 50%;
+  bottom: 22px;
+  z-index: 50;
+  max-width: min(90vw, 460px);
+  padding: 10px 16px;
+  border-radius: 100px;
+  background: var(--ink);
+  color: #fff;
+  font-size: 0.85rem;
+  box-shadow: 0 12px 32px -12px rgba(14, 20, 23, 0.55);
+  opacity: 0;
+  pointer-events: none;
+  transform: translate(-50%, 12px);
+  transition:
+    opacity var(--dur-base) var(--ease-out),
+    transform var(--dur-base) var(--ease-out);
+}
+.toast.visivel { opacity: 1; transform: translate(-50%, 0); }
 
 /* ===============================================================
    ESTADOS: VAZIO E CARREGANDO
@@ -595,48 +1290,73 @@ input { font: inherit; }
    RESPONSIVO
    =============================================================== */
 
-@media (max-width: 720px) {
+@media (max-width: 860px) {
+  .grade-rankings { grid-template-columns: 1fr; }
+}
+
+@media (max-width: 760px) {
   .grade-form { grid-template-columns: 1fr 1fr 1fr; }
-  .grade-form input:first-child { grid-column: 1 / -1; }
+  .campo-form:first-child { grid-column: 1 / -1; }
+
+  .cabecalho-acoes { gap: 10px; }
+  .anel-cr { width: 92px; height: 92px; }
+  .anel-cr-interior { width: 72px; height: 72px; }
+  .anel-cr-valor { font-size: 1.2rem; }
 }
 
 @media (max-width: 620px) {
   .pagina { padding: 0 16px 72px; }
 
   .cabecalho {
-    align-items: center;
-    padding-top: 26px;
+    align-items: flex-start;
+    padding-top: 24px;
+    gap: 16px;
   }
-  .saudacao { font-size: 1.3rem; }
+  .cabecalho-acoes {
+    width: 100%;
+    justify-content: space-between;
+    flex-wrap: wrap;
+  }
+  .marca-app { font-size: 1.2rem; }
 
   /* no empilhado cada nota carrega o proprio rotulo, entao a
      linha de cabecalho de colunas nao tem mais funcao */
   .materia-cabecalho { display: none; }
 
-  .materia-nota::before {
+  .materia-nota::before,
+  .materia-periodo::before {
     content: attr(data-rotulo);
     font-size: 0.62rem;
     letter-spacing: 0.06em;
     color: var(--ink-faint);
     margin-right: 3px;
   }
-  .anel-cr { width: 84px; height: 84px; }
-  .anel-cr-interior { width: 66px; height: 66px; }
-  .anel-cr-valor { font-size: 1.1rem; }
-  .anel-cr-legenda { font-size: 0.55rem; }
 
-  /* a grade de 7 colunas nao cabe: vira duas linhas por materia */
+  /* a grade de colunas nao cabe: vira duas linhas por materia */
   .materia-linha {
     grid-template-columns: 1fr auto auto;
     grid-template-areas:
-      'nome  media remover'
+      'nome  media acoes'
       'notas selo  selo';
     row-gap: 7px;
   }
-  .materia-nome  { grid-area: nome; }
-  .materia-media { grid-area: media; }
-  .btn-remover   { grid-area: remover; }
-  .selo          { grid-area: selo; justify-self: end; }
+  .materia-periodo {
+    grid-area: nome;
+    align-self: end;
+    text-align: left;
+  }
+  .materia-tabela.com-periodo .materia-linha {
+    grid-template-areas:
+      'nome  media acoes'
+      'notas selo  selo'
+      'per   per   per';
+  }
+  .materia-tabela.com-periodo .materia-periodo { grid-area: per; }
+
+  .materia-nome    { grid-area: nome; }
+  .celula-media    { grid-area: media; }
+  .materia-acoes   { grid-area: acoes; }
+  .selo            { grid-area: selo; justify-self: end; }
 
   .grupo-notas {
     grid-area: notas;
@@ -644,6 +1364,18 @@ input { font: inherit; }
     gap: 10px;
   }
   .materia-nota { text-align: left; }
+
+  /* na edicao o layout de areas nao vale: os campos precisam da largura toda */
+  .materia-linha.editando {
+    grid-template-columns: 1fr;
+    grid-template-areas: none;
+  }
+  .materia-linha.editando .materia-nome,
+  .materia-linha.editando .grupo-edicao,
+  .materia-linha.editando .materia-acoes { grid-area: auto; }
+  .materia-linha.editando .materia-acoes { justify-self: start; }
+
+  .grafico-rodape { align-items: flex-start; }
 }
 
 /* no desktop o agrupador de notas nao existe como caixa:

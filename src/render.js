@@ -19,6 +19,7 @@ import {
   PARCIAL_DISPENSA_PF,
   STATUS,
 } from './formato.js';
+import { NOME_MAX } from './validacao.js';
 
 const NS_SVG = 'http://www.w3.org/2000/svg';
 
@@ -230,6 +231,138 @@ export function criarCamposNotas(valores = {}, { aoMudar } = {}) {
       p2: paraNumero(campos.p2.value),
       pf: campos.pf.disabled ? null : paraNumero(campos.pf.value),
     }),
+    // Usado pelo formulario de criacao ao cadastrar varias materias seguidas:
+    // esvaziar os campos exige reavaliar a PF (com P1/P2 vazias ela desabilita)
+    // e descartar a memoria, que era da materia anterior.
+    limpar: () => {
+      for (const nome of CAMPOS_NOTA) campos[nome].value = '';
+      pfGuardada = null;
+      sincronizarPf();
+    },
+  };
+}
+
+// ---------------------------------------------------------------
+// FORMULARIO DE CRIACAO
+// ---------------------------------------------------------------
+
+// O painel de criacao e montado aqui, e nao escrito no HTML, pra reaproveitar a
+// guarda de digitacao e a regra da PF condicional -- as mesmas da edicao
+// inline. Duas implementacoes da mesma regra sairiam de sincronia.
+//
+// So `nome` e `periodo` sao obrigatorios; o asterisco no rotulo marca isso.
+function campoRotulado(rotulo, node, obrigatorio = false) {
+  return el('label', {
+    classe: 'campo-form',
+    filhos: [
+      el('span', {
+        classe: 'campo-form-rotulo',
+        filhos: [
+          el('span', { texto: rotulo }),
+          obrigatorio
+            ? el('span', {
+                classe: 'marca-obrigatorio',
+                texto: '*',
+                attrs: { 'aria-hidden': 'true' },
+              })
+            : null,
+        ],
+      }),
+      node,
+    ],
+  });
+}
+
+export function criarFormularioMateria({ aoSubmeter, aoCancelar } = {}) {
+  const form = el('form', { classe: 'form-materia' });
+  form.noValidate = true; // a validacao de verdade mora em validacao.js
+
+  const nome = el('input', {
+    classe: 'entrada-texto',
+    attrs: {
+      type: 'text',
+      autocomplete: 'off',
+      spellcheck: 'false',
+      maxlength: NOME_MAX,
+      placeholder: 'Cálculo I',
+      'aria-required': 'true',
+    },
+  });
+
+  const periodo = campoPeriodo(null);
+  periodo.setAttribute('aria-required', 'true');
+  periodo.setAttribute('placeholder', '1');
+
+  const peso = campoPeso(null);
+  const notas = criarCamposNotas();
+
+  const grade = el('div', {
+    classe: 'grade-form',
+    filhos: [
+      campoRotulado('nome', nome, true),
+      campoRotulado('período', periodo, true),
+      campoRotulado('peso', peso),
+      campoRotulado('P1', notas.campos.p1),
+      campoRotulado('P2', notas.campos.p2),
+      campoRotulado('PF', notas.campos.pf),
+    ],
+  });
+
+  const aviso = el('p', { classe: 'aviso-form', attrs: { role: 'alert' } });
+  aviso.hidden = true;
+
+  const botao = el('button', {
+    classe: 'botao botao-primario',
+    texto: 'Adicionar',
+    attrs: { type: 'submit' },
+  });
+
+  const cancelar = el('button', {
+    classe: 'botao botao-texto',
+    texto: 'Cancelar',
+    attrs: { type: 'button' },
+  });
+  cancelar.addEventListener('click', () => aoCancelar?.());
+
+  form.append(grade, aviso, el('div', { classe: 'form-acoes', filhos: [botao, cancelar] }));
+
+  const ler = () => ({
+    nome: nome.value.trim(),
+    periodo: paraNumero(periodo.value),
+    peso: paraNumero(peso.value),
+    ...notas.ler(),
+  });
+
+  form.addEventListener('submit', (evento) => {
+    evento.preventDefault();
+    aoSubmeter?.(ler());
+  });
+
+  // Escape fecha o painel: ele abre por um botao e nao ha modal prendendo o
+  // foco, entao a saida pelo teclado precisa existir.
+  form.addEventListener('keydown', (evento) => {
+    if (evento.key === 'Escape') {
+      evento.preventDefault();
+      aoCancelar?.();
+    }
+  });
+
+  return {
+    form,
+    botao,
+    ler,
+    focar: () => nome.focus(),
+    limpar: () => {
+      nome.value = '';
+      periodo.value = '';
+      peso.value = '';
+      notas.limpar();
+      aviso.hidden = true;
+    },
+    mostrarErro: (mensagem) => {
+      aviso.textContent = mensagem ?? '';
+      aviso.hidden = !mensagem;
+    },
   };
 }
 
@@ -336,7 +469,16 @@ export function criarLinha(materia, { ehNova = false, mostrarPeriodo = false, ac
   const { aoRemover, aoEditar, aoAjustar } = acoes;
 
   const linha = el('div', { classe: 'materia-linha', attrs: { role: 'row' } });
-  if (ehNova) linha.classList.add('recem-adicionada');
+
+  if (ehNova) {
+    linha.classList.add('recem-adicionada');
+    // A linha e reaproveitada entre renderizacoes (reconciliacao por id). Sem
+    // tirar a classe depois que o destaque toca, uma reinsercao no DOM faria
+    // ele tocar de novo -- a materia pareceria nova a cada update.
+    linha.addEventListener('animationend', (evento) => {
+      if (evento.animationName === 'destacar') linha.classList.remove('recem-adicionada');
+    });
+  }
 
   if (mostrarPeriodo) {
     linha.append(
@@ -484,7 +626,7 @@ const ARIA_ORDEM = { desc: 'descending', asc: 'ascending' };
 // convidaria a clicar no errado.
 const TRIANGULO = { desc: '▾', asc: '▴' };
 
-function criarColunaOrdenavel(coluna, ordem, aoOrdenar) {
+function criarColunaOrdenavel(coluna, ordem, aoOrdenar, escopo) {
   const ativa = ordem?.coluna === coluna;
   const direcao = ativa ? ordem.direcao : null;
 
@@ -495,7 +637,9 @@ function criarColunaOrdenavel(coluna, ordem, aoOrdenar) {
 
   const botao = el('button', {
     classe: `btn-ordenar${ativa ? ' ativa' : ''}`,
-    attrs: { type: 'button' },
+    // data-foco: ancora estavel pra devolver o foco a este mesmo botao depois
+    // que o clique reconstruir a tabela
+    attrs: { type: 'button', 'data-foco': `ordenar:${escopo}:${coluna}` },
     filhos: [
       el('span', { texto: ROTULO_COLUNA[coluna] }),
       el('span', {
@@ -515,7 +659,7 @@ function criarColunaOrdenavel(coluna, ordem, aoOrdenar) {
   return cabecalho;
 }
 
-function criarCabecalhoColunas({ ordem, aoOrdenar, mostrarPeriodo }) {
+function criarCabecalhoColunas({ ordem, aoOrdenar, mostrarPeriodo, escopo }) {
   const linha = el('div', { classe: 'materia-cabecalho', attrs: { role: 'row' } });
 
   if (mostrarPeriodo) {
@@ -528,11 +672,11 @@ function criarCabecalhoColunas({ ordem, aoOrdenar, mostrarPeriodo }) {
 
   const grupo = el('div', { classe: 'grupo-notas', attrs: { role: 'none' } });
   for (const coluna of ['p1', 'p2', 'pf']) {
-    grupo.append(criarColunaOrdenavel(coluna, ordem, aoOrdenar));
+    grupo.append(criarColunaOrdenavel(coluna, ordem, aoOrdenar, escopo));
   }
   linha.append(grupo);
 
-  linha.append(criarColunaOrdenavel('media', ordem, aoOrdenar));
+  linha.append(criarColunaOrdenavel('media', ordem, aoOrdenar, escopo));
   linha.append(el('span', { classe: 'col-rotulo', attrs: { role: 'columnheader' }, texto: 'situação' }));
   linha.append(el('span', { attrs: { role: 'columnheader', 'aria-label': 'ações' } }));
 
@@ -543,27 +687,43 @@ function criarCabecalhoColunas({ ordem, aoOrdenar, mostrarPeriodo }) {
 // PERIODO  e  BLOCO CONSOLIDADO
 // ---------------------------------------------------------------
 
+// `montarLinha` existe pra reconciliacao: quem chama pode devolver o no que ja
+// esta na tela quando a materia nao mudou, em vez de um recem-criado. Recriar
+// tudo faria as animacoes de entrada tocarem de novo a cada update.
 function criarTabela(materias, opcoes) {
-  const { rotulo, ordem, aoOrdenar, mostrarPeriodo = false, novos = new Set(), acoes } = opcoes;
+  const {
+    rotulo,
+    ordem,
+    aoOrdenar,
+    mostrarPeriodo = false,
+    novos = new Set(),
+    acoes,
+    escopo = 'geral',
+    montarLinha,
+  } = opcoes;
 
   const tabela = el('div', {
     classe: `materia-tabela${mostrarPeriodo ? ' com-periodo' : ''}`,
     attrs: { role: 'table', 'aria-label': rotulo },
   });
 
-  tabela.append(criarCabecalhoColunas({ ordem, aoOrdenar, mostrarPeriodo }));
+  tabela.append(criarCabecalhoColunas({ ordem, aoOrdenar, mostrarPeriodo, escopo }));
 
   for (const materia of materias) {
+    const opcoesLinha = { ehNova: novos.has(materia.id), mostrarPeriodo, acoes };
     tabela.append(
-      criarLinha(materia, { ehNova: novos.has(materia.id), mostrarPeriodo, acoes })
+      montarLinha ? montarLinha(materia, opcoesLinha) : criarLinha(materia, opcoesLinha)
     );
   }
 
   return tabela;
 }
 
-export function criarPeriodo(grupo, { indice = 0, novos, ordem, aoOrdenar, acoes } = {}) {
-  const secao = el('div', { classe: 'periodo' });
+export function criarPeriodo(
+  grupo,
+  { indice = 0, novos, ordem, aoOrdenar, acoes, montarLinha, animar = true } = {}
+) {
+  const secao = el('div', { classe: `periodo${animar ? '' : ' sem-entrada'}` });
   secao.style.setProperty('--i', indice); // escalona a entrada
 
   const cabecalho = el('div', { classe: 'periodo-cabecalho' });
@@ -589,6 +749,8 @@ export function criarPeriodo(grupo, { indice = 0, novos, ordem, aoOrdenar, acoes
       aoOrdenar,
       novos,
       acoes,
+      escopo: String(grupo.periodo),
+      montarLinha,
     })
   );
 
@@ -598,8 +760,11 @@ export function criarPeriodo(grupo, { indice = 0, novos, ordem, aoOrdenar, acoes
 // Visao consolidada: um bloco unico, sem divisao por periodo e sem filtro --
 // quem quer o recorte por periodo usa a visao principal, que ja e organizada
 // assim. A coluna de periodo aparece porque o agrupamento se perde aqui.
-export function criarBlocoConsolidado(materias, { ordem, aoOrdenar, acoes } = {}) {
-  const secao = el('div', { classe: 'periodo' });
+export function criarBlocoConsolidado(
+  materias,
+  { ordem, aoOrdenar, acoes, novos, montarLinha, animar = true } = {}
+) {
+  const secao = el('div', { classe: `periodo${animar ? '' : ' sem-entrada'}` });
   secao.style.setProperty('--i', 0);
 
   const cabecalho = el('div', { classe: 'periodo-cabecalho' });
@@ -618,7 +783,10 @@ export function criarBlocoConsolidado(materias, { ordem, aoOrdenar, acoes } = {}
       ordem,
       aoOrdenar,
       mostrarPeriodo: true,
+      novos,
       acoes,
+      escopo: 'consolidado',
+      montarLinha,
     })
   );
 
@@ -745,8 +913,14 @@ function criarTabelaSerie(serie) {
   });
 }
 
-export function criarGrafico(serie, filtro = 'ambas') {
-  const figura = el('figure', { classe: 'grafico', attrs: { id: 'grafico-figura' } });
+export function criarGrafico(serie, filtro = 'ambas', { animar = true } = {}) {
+  // `animando` liga o desenho do traco. Fica sob controle de quem chama porque
+  // o painel e reconstruido a cada nota lancada, e reanimar o grafico inteiro
+  // nesse momento chamaria atencao pra coisa errada.
+  const figura = el('figure', {
+    classe: `grafico${animar ? ' animando' : ''}`,
+    attrs: { id: 'grafico-figura' },
+  });
   const ids = VISIVEIS[filtro] ?? VISIVEIS.ambas;
 
   const valores = ids.flatMap((id) =>
@@ -973,7 +1147,12 @@ function criarFiltroSerie(filtro, aoTrocar) {
     const botao = el('button', {
       classe: `botao-filtro${marcado ? ' ativo' : ''}`,
       texto: opcao.rotulo,
-      attrs: { type: 'button', role: 'radio', 'aria-checked': String(marcado) },
+      attrs: {
+        type: 'button',
+        role: 'radio',
+        'aria-checked': String(marcado),
+        'data-foco': `filtro:${opcao.id}`,
+      },
     });
     botao.addEventListener('click', () => aoTrocar(opcao.id));
     caixa.append(botao);
@@ -1074,7 +1253,10 @@ function linhaRankingPeriodo(ponto) {
   });
 }
 
-export function criarPainelEstatisticas(stats, { filtro = 'ambas', aoTrocarFiltro } = {}) {
+export function criarPainelEstatisticas(
+  stats,
+  { filtro = 'ambas', aoTrocarFiltro, animar = true } = {}
+) {
   const painel = el('section', {
     classe: 'painel-stats',
     attrs: { 'aria-label': 'Estatísticas do boletim' },
@@ -1090,7 +1272,7 @@ export function criarPainelEstatisticas(stats, { filtro = 'ambas', aoTrocarFiltr
       ],
     })
   );
-  cartaoGrafico.append(criarGrafico(stats.serie, filtro));
+  cartaoGrafico.append(criarGrafico(stats.serie, filtro, { animar }));
   painel.append(cartaoGrafico);
 
   painel.append(criarResumo(stats));

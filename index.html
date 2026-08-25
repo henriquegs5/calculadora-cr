@@ -35,35 +35,44 @@
 
   <!-- ===================== APP ===================== -->
   <main id="app" class="pagina" hidden>
+    <!-- A marca fica a esquerda com o mesmo tratamento da tela de login: e o
+         mesmo produto, e repetir o desenho evita a sensacao de duas telas
+         diferentes. O anel de CR permanece a direita. -->
     <header class="cabecalho">
-      <div>
-        <h1 class="saudacao">Seu boletim</h1>
+      <div class="cabecalho-marca">
+        <p class="marca-app">calculadora<span>cr</span></p>
         <p class="saudacao-sub">
           <span id="contagem-materias">0 matérias</span> ·
           <button id="btnSair" type="button" class="link-sair">sair</button>
         </p>
       </div>
 
-      <div class="anel-cr" id="anel-cr" role="img" aria-label="CR geral">
-        <div class="anel-cr-interior">
-          <span class="anel-cr-valor" id="valor-cr" aria-live="polite">—</span>
-          <span class="anel-cr-legenda">CR geral</span>
+      <div class="cabecalho-acoes">
+        <nav class="nav-visoes" aria-label="Visões do boletim">
+          <a id="link-periodos" class="link-visao" href="#/periodos">Por período</a>
+          <a id="link-consolidado" class="link-visao" href="#/consolidado">Consolidado</a>
+        </nav>
+
+        <button
+          id="btnAbrirForm"
+          type="button"
+          class="botao botao-primario botao-adicionar"
+          aria-expanded="false"
+          aria-controls="painel-form"
+        >Adicionar matéria</button>
+
+        <div class="anel-cr" id="anel-cr" role="img" aria-label="CR geral">
+          <div class="anel-cr-interior">
+            <span class="anel-cr-valor" id="valor-cr" aria-live="polite">—</span>
+            <span class="anel-cr-legenda">CR geral</span>
+          </div>
         </div>
       </div>
     </header>
 
-    <form id="form-nova-materia" class="form-nova-materia">
-      <p class="form-titulo">Adicionar matéria</p>
-      <div class="grade-form">
-        <input id="nome" aria-label="Nome da matéria" placeholder="Nome da matéria" required />
-        <input id="periodo" aria-label="Período" type="number" placeholder="Período" min="0" max="19" required />
-        <input id="peso" aria-label="Peso" type="number" placeholder="Peso" min="1" required />
-        <input id="p1" aria-label="Nota da P1" type="number" step="0.1" min="0" max="10" placeholder="P1" />
-        <input id="p2" aria-label="Nota da P2" type="number" step="0.1" min="0" max="10" placeholder="P2" />
-        <input id="pf" aria-label="Nota da PF" type="number" step="0.1" min="0" max="10" placeholder="PF" />
-      </div>
-      <button id="btnAdicionar" type="submit" class="botao botao-primario">Adicionar</button>
-    </form>
+    <!-- painel expansivel: o formulario em si e montado em render.js, pra
+         reaproveitar a guarda de digitacao e a regra da PF condicional -->
+    <div id="painel-form" class="painel-form" hidden></div>
 
     <!-- esqueleto enquanto carrega do banco -->
     <div id="carregando" hidden aria-hidden="true">
@@ -72,11 +81,13 @@
       <div class="esqueleto"></div>
     </div>
 
+    <div id="painel-stats"></div>
+
     <div id="lista-periodos"></div>
 
     <div id="estado-vazio" class="estado-vazio" hidden>
       <p>Nenhuma matéria cadastrada ainda.</p>
-      <p>Adicione a primeira acima para começar a acompanhar seu CR.</p>
+      <p>Use “Adicionar matéria” no topo para começar a acompanhar seu CR.</p>
     </div>
   </main>
 
