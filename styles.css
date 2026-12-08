@@ -1,4 +1,4 @@
-﻿/* styles.css */
+/* styles.css */
 
 @import url('https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Inter:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500;600&display=swap');
 
@@ -42,6 +42,11 @@
   --dur-base: 260ms;
   --dur-lento: 460ms;
 
+  /* aliases do sistema de movimento (src/motion/index.js espelha os valores) */
+  --dur-fast: var(--dur-micro);
+  --dur-slow: var(--dur-lento);
+  --ease-press: var(--ease-spring);   /* so na soltura de um toque/clique */
+
   --radius: 12px;
   --radius-sm: 8px;
 
@@ -74,14 +79,26 @@ input { font: inherit; }
   border-radius: 4px;
 }
 
-/* Respeitar reduced-motion nao e desligar tudo: e reduzir a
-   deslocamento/escala mantendo as transicoes de cor, que ainda ajudam
-   a entender o que mudou. */
+/* Reduced-motion nao e desligar tudo: e tirar o DESLOCAMENTO (translate,
+   escala, rotacao) e manter fades curtos e transicoes de cor, que ainda
+   ajudam a entender o que mudou. Todo conteudo continua visivel.
+   As keyframes de entrada sao redefinidas mais abaixo, so com opacidade. */
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
-    animation-duration: 0.01ms !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
+    animation-duration: 150ms !important;
+    animation-delay: 0ms !important;
+    transition-duration: 150ms !important;
+    transition-delay: 0ms !important;
+    /* transform muda na hora, sem trajeto; so cor e opacidade transicionam */
+    transition-property: opacity, color, background-color, border-color,
+      box-shadow, fill, stroke, outline-color !important;
+    scroll-behavior: auto !important;
+  }
+
+  /* loops de carregamento ficam estaticos */
+  .esqueleto,
+  .girando {
+    animation: none !important;
   }
 }
 
@@ -118,6 +135,16 @@ input { font: inherit; }
 @keyframes abrir-painel {
   from { opacity: 0; transform: translateY(-8px) scale(0.995); }
   to   { opacity: 1; transform: none; }
+}
+
+/* Movimento reduzido: as mesmas entradas, so que como fade. Redefinir a
+   keyframe com o mesmo nome troca todas as entradas de uma vez, sem
+   precisar caçar cada seletor que usa surgir/surgir-escala/abrir-painel. */
+@media (prefers-reduced-motion: reduce) {
+  @keyframes surgir        { from { opacity: 0; } to { opacity: 1; } }
+  @keyframes surgir-escala { from { opacity: 0; } to { opacity: 1; } }
+  @keyframes abrir-painel  { from { opacity: 0; } to { opacity: 1; } }
+  @keyframes colapsar      { from { opacity: 1; } to { opacity: 0; } }
 }
 
 /* ===============================================================
@@ -1082,7 +1109,7 @@ input { font: inherit; }
 .materia-linha.recem-adicionada {
   animation:
     surgir var(--dur-base) var(--ease-out) both,
-    destacar 1100ms var(--ease-in-out) both;
+    destacar 480ms var(--ease-in-out) both;
 }
 
 /* linha saindo: colapsa em vez de sumir de repente */
@@ -1261,6 +1288,19 @@ input { font: inherit; }
 /* em telas de toque nao existe hover: os botoes ficam sempre visiveis */
 @media (hover: none) {
   .btn-linha { opacity: 1; }
+}
+
+/* Toque: sem efeitos de ponteiro, so a resposta de pressionar.
+   `scale` (a propriedade individual) e nao `transform`: assim ela compoe
+   com os transforms que ja existem e nao exige mexer nas listas de
+   transition de cada componente -- reescreve-las aqui apagaria as
+   transicoes de cor. */
+@media (hover: none) {
+  button:active:not(:disabled),
+  .link-visao:active,
+  .grafico-tabela summary:active {
+    scale: 0.97;
+  }
 }
 
 /* ---------------------------------------------------------------

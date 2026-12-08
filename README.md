@@ -250,7 +250,9 @@ calculadora-cr/
 │   ├── supabase.js        CRUD de matérias no Supabase
 │   ├── auth.js            login, cadastro, logout e sessão
 │   ├── store.js           estado em memória, chamadas ao wasm, ordenação e estatísticas
-│   └── render.js          construção do DOM e do gráfico SVG (sem rede e sem estado de negócio)
+│   ├── render.js          construção do DOM e do gráfico SVG (sem rede e sem estado de negócio)
+│   └── motion/
+│       └── index.js       preferências de movimento, laço de quadros e registro do que já animou
 ├── dist/                  build de produção (gerado, fora do git)
 └── node_modules/          dependências instaladas (fora do git)
 ```
@@ -273,6 +275,36 @@ CR_ACUMULADO,<período>,<valor>                 (períodos em ordem crescente)
 ```
 
 Por isso o nome da matéria não pode ter vírgula nem quebra de linha. O limite de 20 períodos (0 a 19) também vem do C (`MAX_PERIODOS`).
+
+## Animações e acessibilidade
+
+O movimento existe para deixar claras as mudanças de estado (matéria nova, matéria excluída, painel abrindo), nunca para competir com os números. Não há biblioteca de animação: tudo usa CSS, `requestAnimationFrame` e APIs nativas do navegador.
+
+**Módulo de movimento** ([src/motion/index.js](src/motion/index.js))
+- Acompanha em tempo real duas preferências do sistema: `prefers-reduced-motion` e se o dispositivo tem mouse (`(hover: hover) and (pointer: fine)`). Se o usuário muda a configuração com a página aberta, a interface reage na hora. O estado também fica no `<html>` como `data-movimento` e `data-ponteiro`.
+- Tem um laço único de `requestAnimationFrame`, compartilhado pelos efeitos de ponteiro, que para sozinho quando nada está animando.
+- Guarda, fora do DOM, o que já foi animado e os valores anteriores. Como o painel de estatísticas é reconstruído a cada nota salva, a regra é:
+  - efeitos únicos (revelar, contar, desenhar) tocam **uma vez por sessão**;
+  - um número que mudou depois de salvar **vai do valor anterior para o novo**, sem recomeçar do zero;
+  - ao sair da conta, o registro é zerado.
+
+**Tokens** (em `:root` de [styles.css](styles.css)): durações `--dur-fast` (140ms), `--dur-base` (260ms) e `--dur-slow` (460ms); curvas `--ease-out` (entradas), `--ease-in-out` (saídas) e `--ease-press` (leve overshoot, só na soltura de um toque).
+
+**O que já anima**
+- Entrada escalonada dos períodos (só na primeira aparição), do anel de CR e do painel de cadastro.
+- Matéria nova: entra e recebe um destaque de fundo que some em menos de 500ms. Matéria excluída: recolhe antes de sair.
+- O número do CR geral vai do valor anterior ao novo, e o anel preenche suavemente.
+- No gráfico, séries e retas de referência entram e saem com fade.
+
+**Movimento reduzido** (`prefers-reduced-motion: reduce`)
+- Nada se desloca, escala ou gira. As entradas viram fades de no máximo 150ms, e o conteúdo continua todo visível e funcional.
+- O esqueleto de carregamento e o spinner ficam parados.
+- O número do CR troca direto, sem contagem.
+
+**Toque** (`hover: none`)
+- Sem efeitos que dependem do ponteiro. Botões, links de visão e "Ver como tabela" encolhem levemente (97%) ao serem pressionados.
+
+**Dependências:** nenhuma dependência nova foi adicionada para as animações.
 
 ## Problemas comuns
 

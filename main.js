@@ -18,11 +18,9 @@ import {
   criarFormularioMateria,
   criarPainelEstatisticas,
 } from './src/render.js';
+import { reduzMovimento as reduzirMovimento, zerarRegistro } from './src/motion/index.js';
 
 const $ = (id) => document.getElementById(id);
-
-const reduzirMovimento = () =>
-  window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 const espera = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -157,6 +155,7 @@ function zerarUi() {
   editando = null;
   linhaEdicao = null;
   crAnterior = null;
+  zerarRegistro(); // proxima sessao ve as entradas de novo e nao herda valores
   fecharForm();
   $('lista-periodos').replaceChildren();
   $('painel-stats').replaceChildren();

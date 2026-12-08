@@ -53,4 +53,5 @@ O `.env` precisa de `VITE_SUPABASE_URL` e `VITE_SUPABASE_ANON_KEY` (modelo em `e
 - **Estado de tela** (ordenação, itens fixados no gráfico, linha em edição) não vai para o banco e não sobrevive ao recarregamento.
 - **Listas reconciliadas por id** em `main.js` (cache de linhas), para não reanimar a tela inteira a cada nota lançada.
 - **Acessibilidade**: manter `aria-*`, foco visível e `prefers-reduced-motion`.
+- **Movimento**: preferências e estado de animação vêm de `src/motion/index.js` (`reduzMovimento`, `efeitosDePonteiro`, `primeiraVez`, `trocarValor`). Efeito único toca uma vez por sessão, e valor que muda interpola do anterior, sem recomeçar do zero, porque o painel é recriado a cada render. Anime só `transform` e `opacity`. Nada acima de 500ms, exceto o desenho do gráfico e o anel (até 900ms).
 - **CSS** em um único `styles.css`, com variáveis na `:root` (paleta teal: `--accent`, `--accent-deep`).
