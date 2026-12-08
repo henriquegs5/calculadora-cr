@@ -74,12 +74,19 @@ Matéria com status `FINAL` e média `>= 5` é **aprovada**, abaixo disso **repr
 - Ordenação por P1, P2, PF ou média (1º clique decrescente, 2º crescente, 3º volta à ordem alfabética). No modo por período, cada período tem a sua ordenação.
 
 **Painel de estatísticas** (visão por período)
-- **Gráfico de evolução do CR** (SVG feito à mão, sem biblioteca). Ele abre vazio e cada item entra por um botão: passar o mouse mostra enquanto o cursor estiver em cima, clicar fixa.
-  - Séries: *Notas por período* e *CR acumulado*.
-  - Retas de referência, na coluna à esquerda, cada uma com sua cor: *Média dos períodos* (média simples dos CRs de cada período), *Média dos CRs* (média simples dos CRs acumulados) e *CR atual* (último CR acumulado).
-  - Passar o mouse sobre o gráfico (ou usar as setas do teclado) mostra uma dica com os valores do período.
-  - "Ver como tabela" mostra os mesmos números em formato de tabela.
-  - O que você fixou permanece ao lançar notas, mas volta ao zero ao recarregar a página.
+- **Gráfico de evolução do CR** ([src/grafico.js](src/grafico.js), SVG feito à mão, sem biblioteca).
+  - **Séries:** *Notas por período* (tracejada) e *CR acumulado* (sólida) aparecem ligadas. A legenda no canto superior direito liga e desliga cada uma.
+  - **Leitura:** uma linha fixa sob o título mostra os valores. Parada, ela diz "Passe o mouse ou toque no gráfico". Ativa, mostra por exemplo "Período 3 · CR acumulado 8,16 · Notas do período 8,18". A linha tem altura reservada, então o cartão não muda de tamanho.
+  - **Mouse:** passar o mouse em qualquer ponto do gráfico seleciona o período mais próximo na horizontal. Aparecem uma linha vertical fina, os pontos ampliados e o valor ao lado de cada ponto. A série mais próxima do cursor fica em destaque e a outra esmaece. Apontar uma série na legenda tem o mesmo efeito.
+  - **Fixar:** clicar fixa o período, e a leitura mostra a marca "fixado". Clicar de novo no mesmo período, clicar fora do gráfico ou apertar Esc solta. O período fixado continua fixado depois de salvar uma nota.
+  - **Referências no eixo Y:** *Média dos períodos* (média simples dos CRs de cada período), *Média dos CRs* (média simples dos CRs acumulados) e *CR atual* (último CR acumulado) viram pílulas coloridas com o valor.
+    - Valores iguais (com 2 casas) se juntam numa pílula só, com ponto de várias cores.
+    - Valores próximos são afastados, e uma marca curta no eixo indica a altura exata.
+    - Apontar, focar ou tocar uma pílula desenha uma guia tracejada na altura do valor e mostra o significado na leitura.
+  - **Teclado:** o gráfico recebe foco com Tab. ←/→ trocam de período, Enter fixa e Esc solta. A leitura é anunciada por leitores de tela (`aria-live`).
+  - **Toque:** tocar seleciona e fixa o período mais próximo. Tocar uma pílula mostra o significado. Nenhuma informação depende só de hover.
+  - **Tabela:** "Ver como tabela" mostra os mesmos números em formato de tabela.
+  - **Persistência:** séries desligadas e período fixado permanecem ao lançar notas, e voltam ao padrão ao recarregar ou sair da conta.
 - Resumo: matérias, concluídas, aprovadas sem PF, pendentes e variação do CR acumulado entre os dois últimos períodos.
 - Rankings: 5 melhores médias de matérias e 5 melhores períodos.
 
@@ -250,7 +257,8 @@ calculadora-cr/
 │   ├── supabase.js        CRUD de matérias no Supabase
 │   ├── auth.js            login, cadastro, logout e sessão
 │   ├── store.js           estado em memória, chamadas ao wasm, ordenação e estatísticas
-│   ├── render.js          construção do DOM e do gráfico SVG (sem rede e sem estado de negócio)
+│   ├── render.js          construção do DOM (sem rede e sem estado de negócio)
+│   ├── grafico.js         gráfico de evolução do CR: SVG, leitura, pílulas de referência e interação
 │   └── motion/
 │       ├── index.js       preferências de movimento, laço de quadros e registro do que já animou
 │       ├── revelar.js     revelação única ao rolar e gatilho "quando visível"
@@ -298,28 +306,34 @@ O movimento existe para deixar claras as mudanças de estado (matéria nova, mat
 
 | Efeito | Onde | Como |
 | --- | --- | --- |
-| Ímã (até 6px, volta suave) | botão "Adicionar matéria" e o seletor "Por período / Consolidado" como um todo | propriedade `translate`, que não interfere no aperto do clique |
-| Tilt 3D (até 5°, perspectiva 800px) | os 5 KPIs e o anel de CR | `transform` escrito no laço de quadros, volta suave ao sair |
+| Ímã (até 6px, volta suave) | só o botão "Adicionar matéria" | propriedade `translate`, que não interfere no aperto do clique |
+| Tilt 3D (até 9°, perspectiva 800px, sobe para 102%) | os 5 KPIs e o anel de CR | `transform` escrito no laço de quadros, volta suave ao sair |
 | Realce que segue o cursor | cartão do gráfico, KPIs e anel (nos KPIs e no anel ele faz o papel de brilho do tilt) | `::before` com gradiente radial, posição em `--mx`/`--my`, só a opacidade transiciona |
 | Hover | linhas das tabelas (fundo), itens dos rankings (2px para a direita), selos e links (cor) | CSS |
 
-Tabelas, linhas, gráfico e rankings nunca recebem tilt nem ímã. Os listeners ficam em elementos que não são recriados: delegação no `#app` para tilt e realce, e listeners diretos nos dois alvos do ímã, que são fixos no `index.html`. Se o usuário ligar "reduzir movimento" ou passar a usar toque, os efeitos são desligados na hora, com listeners removidos e estilos limpos.
+Tabelas, linhas, gráfico e rankings nunca recebem tilt nem ímã. Os listeners ficam em elementos que não são recriados: delegação no `#app` para tilt, realce e toda a interação do gráfico, e um listener direto no botão do ímã, que é fixo no `index.html`. Se o usuário ligar "reduzir movimento" ou passar a usar toque, os efeitos são desligados na hora, com listeners removidos e estilos limpos.
 
 **Efeitos ao rolar e ao carregar**
 - **Revelação** ([src/motion/revelar.js](src/motion/revelar.js)): cabeçalho, cartão do gráfico, cada KPI, cada ranking e cada período (ou o bloco consolidado) entram uma vez por sessão, com fade e 14px de subida, escalonados de 50 em 50ms, quando chegam na tela (IntersectionObserver). O elemento só começa escondido se o script adicionar a classe `revelar-pendente`. Sem JS ou sem IntersectionObserver, tudo aparece normalmente.
-- **Desenho da linha** do CR acumulado: o traço se desenha (`stroke-dashoffset`, 900ms) na primeira vez que a série aparece na sessão. Ligar e desligar a série depois, ou salvar uma nota, só faz fade. A linha tracejada das notas por período entra só com fade.
+- **Entrada do gráfico** (uma vez por sessão, junto com a revelação do cartão): as duas linhas se revelam da esquerda para a direita com `clip-path` animado (900ms), o que funciona igual na linha tracejada. Cada ponto surge, crescendo do zero, quando o recorte passa por ele. Ligar e desligar séries depois, ou salvar uma nota, só faz fade.
+- **Interação do gráfico:**
+  - A linha vertical do período ativo desliza suavemente de um período ao outro.
+  - Os pontos ativos crescem.
+  - A troca de texto da leitura faz um fade de 140ms.
+  - O clique deixa uma onda suave (380ms), recortada ao plano.
 - **Contagem dos KPIs** ([src/motion/contar.js](src/motion/contar.js)): os números sobem a partir do zero uma vez (700ms) quando aparecem. Depois de salvar uma nota, só os que mudaram vão do valor anterior ao novo. O formato é o do painel: vírgula decimal e sinal na variação do CR.
 - **Cabeçalho do período fixo** ([src/motion/fixo.js](src/motion/fixo.js)): ao rolar, o cabeçalho de cada período gruda no topo. Enquanto está preso, ganha fundo translúcido com desfoque e uma sombra suave. Um sentinela de 1px observado por IntersectionObserver decide quando, sem nenhum listener de scroll lendo layout.
 
 **Outros movimentos**
-- Matéria nova: entra e recebe um destaque de fundo que some em menos de 500ms. Matéria excluída: recolhe antes de sair.
+- Matéria nova (só as adicionadas depois do carregamento, nunca ao abrir ou logar): entra e recebe um destaque de fundo que some em menos de 500ms. Matéria excluída: recolhe antes de sair.
 - O número do CR geral vai do valor anterior ao novo, e o anel preenche suavemente.
-- No gráfico, séries e retas de referência entram e saem com fade.
+- No gráfico, séries entram e saem com fade, e a guia de uma pílula aparece em 150ms.
 - O painel de cadastro abre deslizando levemente.
 
 **Movimento reduzido** (`prefers-reduced-motion: reduce`)
-- Sem ímã, tilt, realce, deslocamento de hover e desenho da linha.
+- Sem ímã, tilt, realce e deslocamento de hover.
 - A revelação vira um fade de no máximo 150ms, sem subir e sem escalonamento.
+- No gráfico, as linhas entram com fade de 150ms em vez de se revelar. A linha vertical pula direto para o período, sem deslizar. O clique dá um tom breve no fundo em vez da onda.
 - Os KPIs e o CR geral mostram o valor final direto, sem contagem.
 - Nada se desloca, escala ou gira. O conteúdo continua todo visível e funcional.
 - O esqueleto de carregamento e o spinner ficam parados.
@@ -328,7 +342,8 @@ Tabelas, linhas, gráfico e rankings nunca recebem tilt nem ímã. Os listeners 
 **Toque** (`hover: none`)
 - Sem ímã, tilt e realce.
 - Botões, links de visão e "Ver como tabela" encolhem levemente (97%) ao serem pressionados.
-- Revelação, contagem, desenho da linha e cabeçalho fixo continuam iguais.
+- Revelação, contagem, entrada do gráfico e cabeçalho fixo continuam iguais.
+- No gráfico, tocar seleciona e fixa o período, e tocar uma pílula mostra o significado.
 
 **Dependências:** nenhuma dependência nova foi adicionada para as animações.
 

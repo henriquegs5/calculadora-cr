@@ -582,27 +582,58 @@ input { font: inherit; }
 
 .cartao-cabecalho {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
   gap: 12px;
   flex-wrap: wrap;
-  margin-bottom: 4px;
+  margin-bottom: 6px;
 }
+
+.cartao-titulo {
+  flex: 1 1 260px;
+  min-width: 0;
+}
+
+/* Leitura: UMA linha fixa sob o titulo, no lugar da caixa flutuante.
+   A altura e reservada mesmo ociosa, pra o cartao nunca mudar de tamanho. */
+.grafico-leitura {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 3px 0 0;
+  min-height: 1.4em;
+  line-height: 1.4;
+  font-size: 0.78rem;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.grafico-leitura.ociosa { color: var(--ink-faint); }
+
+.leitura-texto {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+
+.leitura-fixo {
+  flex: none;
+  font-size: 0.62rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  padding: 1px 7px;
+  border-radius: 100px;
+  background: var(--accent-wash);
+  color: var(--accent-deep);
+}
+.leitura-fixo[hidden] { display: none; }
 
 /* ---------------------------------------------------------------
-   ITENS LIGAVEIS DO GRAFICO (series e retas de referencia)
-   Um so gesto: mouse em cima MOSTRA, clique FIXA. Repouso = texto cinza
-   sem caixa; so a cor do ponto avisa que ha algo ali.
+   LEGENDA (liga/desliga series; apontar enfatiza a serie)
    --------------------------------------------------------------- */
 
-.grafico-refs-coluna,
-.seletor-series {
-  --cor: var(--ink-faint);
-}
-
-.item-ref.ref-media-periodos { --cor: var(--ref-media-periodos); }
-.item-ref.ref-media-crs      { --cor: var(--ref-media-crs); }
-.item-ref.ref-cr-atual       { --cor: var(--ref-cr-atual); }
+.seletor-series { display: inline-flex; gap: 2px; flex-wrap: wrap; }
 
 .item-grafico {
   display: inline-flex;
@@ -620,80 +651,32 @@ input { font: inherit; }
     background var(--dur-micro) var(--ease-out),
     color var(--dur-micro) var(--ease-out);
 }
-.item-grafico:hover,
-.item-grafico.fixado { color: var(--ink); }
-.item-grafico:hover { background: var(--bg-subtle); }
+.item-grafico:hover { background: var(--bg-subtle); color: var(--ink); }
+.item-grafico.ligada { color: var(--ink); }
 
-/* ponto: anel vazio em repouso, cheio quando fixado, meio-termo na previa */
-.item-ponto {
-  flex: none;
-  width: 9px;
-  height: 9px;
-  border-radius: 50%;
-  border: 1.5px solid var(--cor);
-  background: transparent;
-  transition:
-    background var(--dur-micro) var(--ease-out),
-    transform var(--dur-micro) var(--ease-spring);
-}
-.item-grafico:hover .item-ponto { transform: scale(1.25); }
-.item-grafico.previa .item-ponto { background: color-mix(in srgb, var(--cor) 45%, transparent); }
-.item-grafico.fixado .item-ponto { background: var(--cor); }
-
-.item-valor {
-  margin-left: auto;
-  padding-left: 10px;
-  font-family: var(--font-mono);
-  font-variant-numeric: tabular-nums;
-  font-weight: 500;
-  color: var(--ink);
-}
-
-/* series: a chave de linha faz o papel do ponto; fica apagada ate ligar */
-.item-serie svg { opacity: 0.45; transition: opacity var(--dur-micro) var(--ease-out); }
-.item-serie:hover svg,
-.item-serie.previa svg,
-.item-serie.fixado svg { opacity: 1; }
-.item-serie.fixado { background: var(--bg-subtle); }
-
-.seletor-series { display: inline-flex; gap: 2px; flex-wrap: wrap; }
-
-.grafico-corpo {
-  display: grid;
-  grid-template-columns: max-content minmax(0, 1fr);
-  gap: 6px 14px;
-  align-items: start;
-}
-
-.grafico-refs-coluna {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding-top: 14px;
-  min-width: 172px;
-}
-.grafico-refs-coluna .item-grafico { width: 100%; }
-
-.grafico-aviso {
-  position: absolute;
-  inset: 0 0 32px;
-  display: grid;
-  place-items: center;
-  margin: 0;
-  font-size: 0.78rem;
-  color: var(--ink-faint);
-  pointer-events: none;
-}
-.grafico-aviso[hidden] { display: none; }
+/* serie desligada: a chave de linha fica apagada */
+.item-serie svg { opacity: 0.35; transition: opacity var(--dur-micro) var(--ease-out); }
+.item-serie.ligada svg { opacity: 1; }
 
 /* ---------------------------------------------------------------
    GRAFICO (SVG na mao)
    --------------------------------------------------------------- */
 
+/* eixo de pilulas a esquerda + plano. As duas colunas tem a mesma altura,
+   entao a posicao em % de uma pilula bate com a altura no SVG. */
 .grafico {
   margin: 0;
   position: relative;
+  display: grid;
+  grid-template-columns: 58px minmax(0, 1fr);
 }
+
+.grafico-plano {
+  position: relative;
+  border-radius: var(--radius-sm);
+  cursor: crosshair;
+}
+.grafico-plano:focus-visible { outline-offset: 4px; }
 
 .grafico-svg {
   display: block;
@@ -742,22 +725,6 @@ input { font: inherit; }
   stroke-dasharray: 5 4;
 }
 
-/* retas de referencia: finas e solidas, discretas mas inteiramente legiveis.
-   Invisiveis ate o item correspondente ser apontado ou fixado. */
-.ref-linha {
-  stroke: var(--cor);
-  stroke-width: 1.25;
-  vector-effect: non-scaling-stroke;
-  opacity: 0;
-  transition: opacity var(--dur-base) var(--ease-out);
-  pointer-events: none;
-}
-.ref-linha.visivel { opacity: 0.8; }
-.ref-linha.ref-media-periodos { --cor: var(--ref-media-periodos); }
-.ref-linha.ref-media-crs      { --cor: var(--ref-media-crs); }
-.ref-linha.ref-cr-atual       { --cor: var(--ref-cr-atual); }
-
-/* series: tambem entram por botao, entao ficam ocultas por padrao */
 .serie-grupo {
   opacity: 0;
   pointer-events: none;
@@ -765,70 +732,132 @@ input { font: inherit; }
 }
 .serie-grupo.visivel { opacity: 1; }
 
-.ponto { stroke-dasharray: none; }
-.ponto.serie-acumulado { fill: var(--accent); stroke: var(--bg); stroke-width: 2; }
-.ponto.serie-periodo   { fill: var(--ink-faint); stroke: var(--bg); stroke-width: 1.5; r: 3; }
+/* enfase: a serie perto do cursor (ou apontada na legenda) ganha 1px; a
+   outra recua pra ~35%, sem sumir */
+.serie-grupo.visivel.atenuada { opacity: 0.35; }
+.serie-grupo.enfatizada .linha.serie-acumulado { stroke-width: 3; }
+.serie-grupo.enfatizada .linha.serie-periodo { stroke-width: 2.25; }
 
-.ponta-rotulo {
-  stroke: none;
-  font-family: var(--font-mono);
-  font-size: 11px;
-  font-weight: 600;
-  fill: var(--ink);
+.ponto {
+  stroke-dasharray: none;
+  transform-box: fill-box;
+  transform-origin: center;
+  transition: transform var(--dur-fast) var(--ease-out);
 }
+.ponto.serie-acumulado { fill: var(--accent); stroke: var(--bg); stroke-width: 2; }
+.ponto.serie-periodo   { fill: var(--ink-faint); stroke: var(--bg); stroke-width: 1.5; }
+/* ponto do periodo ativo cresce ~2px de raio (4->6 e 3->5) */
+.ponto.serie-acumulado.ativo { transform: scale(1.5); }
+.ponto.serie-periodo.ativo   { transform: scale(1.67); }
 
 .chave {
   stroke-width: 2;
   stroke-linecap: round;
 }
 
-.grafico-cursor {
+/* haste do periodo ativo: fina, desliza com lerp (motion no JS) */
+.grafico-haste {
   stroke: var(--line-strong);
   stroke-width: 1;
-  stroke-dasharray: 3 3;
-  transition: opacity var(--dur-micro) var(--ease-out);
-}
-
-.grafico-alvo {
-  fill: transparent;
-  cursor: crosshair;
-}
-
-.grafico-dica {
-  position: absolute;
-  top: 4px;
-  transform: translateX(-50%);
-  background: var(--bg-elevated);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
-  padding: 8px 11px;
-  box-shadow: 0 8px 24px -10px rgba(14, 20, 23, 0.3);
+  vector-effect: non-scaling-stroke;
+  opacity: 0;
+  transition: opacity var(--dur-fast) var(--ease-out);
   pointer-events: none;
-  min-width: 128px;
 }
-.grafico-dica[hidden] { display: none; }
-.grafico-dica.a-esquerda { transform: translateX(-100%); }
+.grafico-haste.visivel { opacity: 1; }
 
-.dica-titulo {
-  margin: 0 0 5px;
-  font-size: 0.68rem;
-  text-transform: uppercase;
-  letter-spacing: 0.07em;
-  color: var(--ink-faint);
-}
-
-.dica-linha {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin: 0 0 2px;
-  font-size: 0.82rem;
-}
-.dica-linha strong {
+/* valor ao lado de cada ponto ativo: sem caixa, numeros tabulares */
+.rotulo-valor {
+  stroke: none;
   font-family: var(--font-mono);
+  font-size: 11.5px;
+  font-weight: 600;
   font-variant-numeric: tabular-nums;
+  opacity: 0;
+  transition: opacity var(--dur-fast) var(--ease-out);
+  pointer-events: none;
 }
-.dica-serie { color: var(--ink-muted); font-size: 0.75rem; }
+.rotulo-valor.serie-acumulado { fill: var(--accent-deep); }
+.rotulo-valor.serie-periodo   { fill: var(--ink-muted); }
+.rotulo-valor.visivel { opacity: 1; }
+
+/* guia tracejada da pilula apontada: fraca, so pra ler a altura */
+.grafico-guia {
+  stroke: var(--cor, var(--ink-faint));
+  stroke-width: 1;
+  stroke-dasharray: 3 4;
+  vector-effect: non-scaling-stroke;
+  opacity: 0;
+  transition: opacity 150ms var(--ease-out);
+  pointer-events: none;
+}
+.grafico-guia.visivel { opacity: 0.75; }
+
+/* marca curta no eixo, na altura EXATA de cada referencia: e ela que
+   aponta o valor certo quando a pilula precisou ser afastada */
+.marca-ref {
+  stroke: var(--cor);
+  stroke-width: 2;
+  stroke-linecap: round;
+  vector-effect: non-scaling-stroke;
+}
+
+/* onda do clique e tom do movimento reduzido: nunca capturam o ponteiro */
+.grafico-onda {
+  fill: var(--accent);
+  transform-box: fill-box;
+  transform-origin: center;
+  opacity: 0;
+  pointer-events: none;
+}
+.grafico-tinta {
+  fill: var(--accent);
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* ---------------------------------------------------------------
+   PILULAS DE REFERENCIA (eixo Y)
+   --------------------------------------------------------------- */
+
+.grafico-eixo { position: relative; }
+
+.pilula-ref {
+  position: absolute;
+  right: 4px;
+  transform: translateY(calc(-50% + var(--empurrao, 0px)));
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 6px 1px 5px;
+  border: 1px solid var(--line);
+  border-radius: 100px;
+  background: var(--bg);
+  font-family: var(--font-mono);
+  font-size: 0.66rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.5;
+  color: var(--ink);
+  white-space: nowrap;
+  transition:
+    border-color var(--dur-fast) var(--ease-out),
+    background var(--dur-fast) var(--ease-out);
+}
+.pilula-ref:hover,
+.pilula-ref.ativa {
+  border-color: var(--cor-pilula);
+  background: color-mix(in srgb, var(--cor-pilula) 10%, var(--bg));
+}
+.pilula-ref[aria-pressed="true"] { border-color: var(--cor-pilula); }
+
+.pilula-ponto {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--ponto);
+}
 
 .grafico-rodape {
   display: flex;
@@ -1566,15 +1595,21 @@ input { font: inherit; }
 
   .grafico-rodape { align-items: flex-start; }
 
-  /* sem largura pra coluna lateral: as referencias viram uma fileira acima */
-  .grafico-corpo { grid-template-columns: 1fr; }
-  .grafico-refs-coluna {
-    flex-direction: row;
-    flex-wrap: wrap;
-    padding-top: 6px;
-    min-width: 0;
+  /* tela estreita: a leitura quebra em ate tres linhas (o significado de uma
+     pilula mesclada precisa), e as tres ficam reservadas pra o cartao nao
+     mudar de altura ao tocar. Mais que isso corta, sem empurrar nada. */
+  .grafico-leitura {
+    white-space: normal;
+    align-items: flex-start;
+    height: 4.2em;
   }
-  .grafico-refs-coluna .item-grafico { width: auto; }
+  .leitura-texto {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+    line-clamp: 3;
+  }
+  .grafico { grid-template-columns: 52px minmax(0, 1fr); }
 }
 
 /* no desktop o agrupador de notas nao existe como caixa:

@@ -74,7 +74,10 @@ function criarObservadorPorChave(aoEntrar, opcoes) {
 // ---------------------------------------------------------------
 
 const revelacoes = criarObservadorPorChave(
-  ({ elemento, chave }, ordem) => mostrar(elemento, chave, ordem),
+  ({ elemento, chave, callback }, ordem) => {
+    mostrar(elemento, chave, ordem);
+    callback?.(elemento);
+  },
   // revela um pouco antes da borda de baixo pra nao "pipocar" no limite
   { rootMargin: '0px 0px -6% 0px', threshold: 0 }
 );
@@ -104,16 +107,20 @@ function mostrar(elemento, chave, ordem) {
 }
 
 // Revela `elemento` uma unica vez por sessao, identificado por `chave`.
-export function revelar(elemento, chave) {
-  if (!elemento || jaAnimado(chave)) return;
+// `aoRevelar(elemento)` (opcional) roda junto com a revelacao -- ou na hora,
+// se a chave ja foi revelada antes ou nao ha IntersectionObserver. Quem chama
+// e responsavel por fazer o proprio efeito tocar so uma vez.
+export function revelar(elemento, chave, aoRevelar) {
+  if (!elemento) return;
 
-  if (!suportado) {
+  if (jaAnimado(chave) || !suportado) {
     primeiraVez(chave);
+    aoRevelar?.(elemento);
     return;
   }
 
   elemento.classList.add('revelar-pendente');
-  revelacoes.observar(elemento, chave);
+  revelacoes.observar(elemento, chave, aoRevelar);
 }
 
 // ---------------------------------------------------------------

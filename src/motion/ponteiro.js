@@ -11,8 +11,8 @@
 //   - tudo liga e desliga AO VIVO quando muda a preferencia (reduzir movimento
 //     ligado, ou troca pra toque): listeners saem e estilos inline sao limpos.
 //
-// Tilt e imã nunca no mesmo elemento: o imã fica no botao e na navegacao,
-// o tilt nos KPIs e no anel.
+// Tilt e imã nunca no mesmo elemento: o imã fica so no botao "Adicionar
+// materia", o tilt nos KPIs e no anel.
 
 import {
   aCadaQuadro,
@@ -24,7 +24,8 @@ import {
   desligarWillChange,
 } from './index.js';
 
-const TILT_MAX_GRAUS = 5;
+const TILT_MAX_GRAUS = 9;
+const TILT_ESCALA = 1.02; // leve "levantar" do cartao enquanto apontado
 const PERSPECTIVA_PX = 800;
 const IMA_MAX_PX = 6;
 const IMA_FORCA = 0.3;   // fracao do deslocamento do ponteiro ate o centro
@@ -50,7 +51,7 @@ const invalidarRetangulos = () => retangulos.clear();
 // ESTADO DOS EFEITOS
 // ---------------------------------------------------------------
 
-const tilts = new Map(); // elemento -> { x, y, alvoX, alvoY }
+const tilts = new Map(); // elemento -> { x, y, s, alvoX, alvoY }  (graus, graus, escala)
 let tiltAtivo = null;
 
 let realceAtivo = null;
@@ -83,11 +84,16 @@ function quadro(dt) {
       tilts.delete(elemento);
       continue;
     }
+    const alvoEscala = elemento === tiltAtivo ? TILT_ESCALA : 1;
     estado.x = lerpSuave(estado.x, estado.alvoX, SEGUIR, dt);
     estado.y = lerpSuave(estado.y, estado.alvoY, SEGUIR, dt);
+    estado.s = lerpSuave(estado.s, alvoEscala, SEGUIR, dt);
 
     const parado =
-      elemento !== tiltAtivo && Math.abs(estado.x) < REPOUSO && Math.abs(estado.y) < REPOUSO;
+      elemento !== tiltAtivo &&
+      Math.abs(estado.x) < REPOUSO &&
+      Math.abs(estado.y) < REPOUSO &&
+      Math.abs(estado.s - 1) < 0.001;
 
     if (parado) {
       elemento.style.transform = '';
@@ -97,11 +103,14 @@ function quadro(dt) {
     }
 
     elemento.style.transform =
-      `perspective(${PERSPECTIVA_PX}px) rotateX(${estado.x.toFixed(2)}deg) rotateY(${estado.y.toFixed(2)}deg)`;
+      `perspective(${PERSPECTIVA_PX}px) rotateX(${estado.x.toFixed(2)}deg) ` +
+      `rotateY(${estado.y.toFixed(2)}deg) scale(${estado.s.toFixed(4)})`;
 
     // mouse parado em cima: chegou no alvo, o laco pode dormir ate o proximo movimento
     const convergiu =
-      Math.abs(estado.x - estado.alvoX) < REPOUSO && Math.abs(estado.y - estado.alvoY) < REPOUSO;
+      Math.abs(estado.x - estado.alvoX) < REPOUSO &&
+      Math.abs(estado.y - estado.alvoY) < REPOUSO &&
+      Math.abs(estado.s - alvoEscala) < 0.001;
     if (!convergiu) trabalho = true;
   }
 
@@ -158,7 +167,7 @@ function trocarTilt(elemento) {
   tiltAtivo = elemento;
   if (elemento) {
     retangulos.delete(elemento);
-    if (!tilts.has(elemento)) tilts.set(elemento, { x: 0, y: 0, alvoX: 0, alvoY: 0 });
+    if (!tilts.has(elemento)) tilts.set(elemento, { x: 0, y: 0, s: 1, alvoX: 0, alvoY: 0 });
     ligarWillChange(elemento);
   }
 }

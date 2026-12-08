@@ -23,6 +23,7 @@ import { revelar } from './src/motion/revelar.js';
 import { animarContadores } from './src/motion/contar.js';
 import { observarCabecalhosFixos } from './src/motion/fixo.js';
 import { iniciarPonteiro } from './src/motion/ponteiro.js';
+import { iniciarGrafico, animarEntradaGrafico, zerarGrafico } from './src/grafico.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -152,6 +153,10 @@ let linhaEdicao = null;   // o no dela, reaproveitado entre renderizacoes
 const idsRenderizados = new Set();
 const cacheLinhas = new Map();  // id -> { assinatura, node }
 let crAnterior = null;
+// O destaque de "materia nova" so vale pra o que foi adicionado DEPOIS do
+// carregamento: na primeira pintura (ou ao logar de novo) todo id e "novo"
+// pro conjunto acima, e destacar o boletim inteiro nao diria nada.
+let cargaInicialFeita = false;
 // "esta secao ja entrou?" mora no registro de motion/index.js (chaves
 // reveal:*), que sobrevive aos re-renders e e zerado no logout.
 
@@ -163,7 +168,9 @@ function zerarUi() {
   editando = null;
   linhaEdicao = null;
   crAnterior = null;
+  cargaInicialFeita = false;
   zerarRegistro(); // proxima sessao ve as entradas de novo e nao herda valores
+  zerarGrafico();  // e nao herda periodo fixado nem series desligadas
   fecharForm();
   $('lista-periodos').replaceChildren();
   $('painel-stats').replaceChildren();
@@ -448,7 +455,9 @@ function renderizarStats(resultado) {
   // O painel inteiro acabou de ser recriado. As chaves e que decidem: o que
   // ja entrou nesta sessao aparece direto; numero que mudou interpola do
   // anterior. A ordem das chamadas vira a ordem do escalonamento.
-  revelar(painel.querySelector('.cartao-grafico'), 'reveal:grafico');
+  // a entrada das linhas acompanha a revelacao do cartao (uma vez por sessao)
+  const cartaoGrafico = painel.querySelector('.cartao-grafico');
+  revelar(cartaoGrafico, 'reveal:grafico', () => animarEntradaGrafico(cartaoGrafico));
   painel.querySelectorAll('.tile').forEach((tile, i) => revelar(tile, `reveal:kpi:${i}`));
   painel.querySelectorAll('.ranking').forEach((caixa, i) => revelar(caixa, `reveal:ranking:${i}`));
   animarContadores(painel);
@@ -478,9 +487,10 @@ function renderizar() {
   const materias = estado.resultado.materias;
 
   // ids que apareceram desde o ultimo render -- so esses animam a entrada
-  const novos = new Set(
-    materias.map((m) => m.id).filter((id) => id !== null && !idsRenderizados.has(id))
-  );
+  const novos = cargaInicialFeita
+    ? new Set(materias.map((m) => m.id).filter((id) => id !== null && !idsRenderizados.has(id)))
+    : new Set();
+  cargaInicialFeita = true;
 
   // Ordenar ou trocar de filtro reconstroi a tabela, e o botao clicado
   // desapareceria com o foco. A ancora data-foco devolve ele depois.
@@ -538,12 +548,16 @@ function renderizar() {
   animarCr(estado.resultado.crGeral);
 }
 
-// Efeitos de ponteiro: delegacao no #app (estavel) e imã em elementos
-// estaticos do index.html. Liga/desliga sozinho conforme as preferencias.
+// Efeitos de ponteiro: delegacao no #app (estavel) e imã so no botao
+// principal (estatico no index.html). Liga/desliga sozinho conforme as preferencias.
 iniciarPonteiro({
   raizApp: $('app'),
-  elementosIma: [$('btnAbrirForm'), document.querySelector('.nav-visoes')],
+  elementosIma: [$('btnAbrirForm')],
 });
+
+// Interacao do grafico (hover, fixar periodo, teclado, toque): tambem por
+// delegacao no #app, porque o cartao e recriado a cada nota salva.
+iniciarGrafico($('app'));
 
 store.inscrever(renderizar);
 renderizar(); // marca a visao ativa na navegacao antes do primeiro carregamento
