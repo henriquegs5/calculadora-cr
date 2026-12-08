@@ -19,6 +19,10 @@ import {
   criarPainelEstatisticas,
 } from './src/render.js';
 import { reduzMovimento as reduzirMovimento, zerarRegistro } from './src/motion/index.js';
+import { revelar } from './src/motion/revelar.js';
+import { animarContadores } from './src/motion/contar.js';
+import { observarCabecalhosFixos } from './src/motion/fixo.js';
+import { iniciarPonteiro } from './src/motion/ponteiro.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -117,6 +121,10 @@ auth.aoMudarAuth(async (usuario) => {
     return;
   }
 
+  // o app acabou de sair do `hidden`: o cabecalho entra uma vez por sessao
+  // (eventos repetidos, como renovacao de token, nao reanimam: chave ja marcada)
+  revelar(document.querySelector('.cabecalho'), 'reveal:cabecalho');
+
   try {
     await store.carregar();
   } catch (e) {
@@ -143,13 +151,13 @@ let linhaEdicao = null;   // o no dela, reaproveitado entre renderizacoes
 // reconciliacao
 const idsRenderizados = new Set();
 const cacheLinhas = new Map();  // id -> { assinatura, node }
-const secoesVistas = new Set(); // periodos (ou 'consolidado') que ja entraram
 let crAnterior = null;
+// "esta secao ja entrou?" mora no registro de motion/index.js (chaves
+// reveal:*), que sobrevive aos re-renders e e zerado no logout.
 
 function zerarUi() {
   idsRenderizados.clear();
   cacheLinhas.clear();
-  secoesVistas.clear();
   ordensPorPeriodo.clear();
   ordemConsolidada = null;
   editando = null;
@@ -183,9 +191,6 @@ function atualizarNav(visao) {
 }
 
 window.addEventListener('hashchange', () => {
-  // trocar de visao troca o bloco inteiro: deixar a entrada animar de novo
-  // ajuda a entender que a tela mudou
-  secoesVistas.clear();
   editando = null;
   linhaEdicao = null;
   renderizar();
@@ -439,6 +444,21 @@ function renderizarStats(resultado) {
   }
 
   painel.replaceChildren(criarPainelEstatisticas(stats));
+
+  // O painel inteiro acabou de ser recriado. As chaves e que decidem: o que
+  // ja entrou nesta sessao aparece direto; numero que mudou interpola do
+  // anterior. A ordem das chamadas vira a ordem do escalonamento.
+  revelar(painel.querySelector('.cartao-grafico'), 'reveal:grafico');
+  painel.querySelectorAll('.tile').forEach((tile, i) => revelar(tile, `reveal:kpi:${i}`));
+  painel.querySelectorAll('.ranking').forEach((caixa, i) => revelar(caixa, `reveal:ranking:${i}`));
+  animarContadores(painel);
+}
+
+// Secoes de periodo (ou o bloco consolidado): entrada unica por sessao e
+// sentinelas do cabecalho fixo re-observadas, ja que os nos sao novos.
+function prepararSecoes(secoes) {
+  for (const { node, chave } of secoes) revelar(node, chave);
+  observarCabecalhosFixos($('lista-periodos'));
 }
 
 function renderizar() {
@@ -476,35 +496,32 @@ function renderizar() {
       acoes: acoesLinha,
       novos,
       montarLinha,
-      animar: !secoesVistas.has('consolidado'),
     });
 
     $('lista-periodos').replaceChildren(...(bloco ? [bloco] : []));
     $('painel-stats').replaceChildren(); // o painel de estatisticas e da visao principal
 
-    secoesVistas.clear();
-    secoesVistas.add('consolidado');
+    prepararSecoes(bloco ? [{ node: bloco, chave: 'reveal:consolidado' }] : []);
   } else {
     const grupos = store.agruparPorPeriodo(estado.resultado, ordensPorPeriodo);
 
-    $('lista-periodos').replaceChildren(
-      ...grupos.map((grupo, indice) =>
-        criarPeriodo(grupo, {
-          indice,
-          novos,
-          ordem: ordensPorPeriodo.get(grupo.periodo) ?? null,
-          aoOrdenar: (coluna) => ordenarPeriodo(grupo.periodo, coluna),
-          acoes: acoesLinha,
-          montarLinha,
-          animar: !secoesVistas.has(grupo.periodo),
-        })
-      )
-    );
+    const secoes = grupos.map((grupo) => ({
+      chave: `reveal:periodo:${grupo.periodo}`,
+      node: criarPeriodo(grupo, {
+        novos,
+        ordem: ordensPorPeriodo.get(grupo.periodo) ?? null,
+        aoOrdenar: (coluna) => ordenarPeriodo(grupo.periodo, coluna),
+        acoes: acoesLinha,
+        montarLinha,
+      }),
+    }));
 
-    secoesVistas.clear();
-    for (const grupo of grupos) secoesVistas.add(grupo.periodo);
+    $('lista-periodos').replaceChildren(...secoes.map((s) => s.node));
 
+    // painel antes das secoes: ele fica acima delas na pagina, e a ordem das
+    // chamadas de revelar e a ordem do escalonamento
     renderizarStats(estado.resultado);
+    prepararSecoes(secoes);
   }
 
   if (focoAntes && (!document.activeElement || document.activeElement === document.body)) {
@@ -520,6 +537,13 @@ function renderizar() {
 
   animarCr(estado.resultado.crGeral);
 }
+
+// Efeitos de ponteiro: delegacao no #app (estavel) e imã em elementos
+// estaticos do index.html. Liga/desliga sozinho conforme as preferencias.
+iniciarPonteiro({
+  raizApp: $('app'),
+  elementosIma: [$('btnAbrirForm'), document.querySelector('.nav-visoes')],
+});
 
 store.inscrever(renderizar);
 renderizar(); // marca a visao ativa na navegacao antes do primeiro carregamento

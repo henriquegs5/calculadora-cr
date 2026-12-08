@@ -53,5 +53,8 @@ O `.env` precisa de `VITE_SUPABASE_URL` e `VITE_SUPABASE_ANON_KEY` (modelo em `e
 - **Estado de tela** (ordenação, itens fixados no gráfico, linha em edição) não vai para o banco e não sobrevive ao recarregamento.
 - **Listas reconciliadas por id** em `main.js` (cache de linhas), para não reanimar a tela inteira a cada nota lançada.
 - **Acessibilidade**: manter `aria-*`, foco visível e `prefers-reduced-motion`.
-- **Movimento**: preferências e estado de animação vêm de `src/motion/index.js` (`reduzMovimento`, `efeitosDePonteiro`, `primeiraVez`, `trocarValor`). Efeito único toca uma vez por sessão, e valor que muda interpola do anterior, sem recomeçar do zero, porque o painel é recriado a cada render. Anime só `transform` e `opacity`. Nada acima de 500ms, exceto o desenho do gráfico e o anel (até 900ms).
+- **Movimento**: preferências e estado de animação vêm de `src/motion/index.js` (`reduzMovimento`, `efeitosDePonteiro`, `primeiraVez`, `trocarValor`). Efeito único toca uma vez por sessão, e valor que muda interpola do anterior, sem recomeçar do zero, porque o painel é recriado a cada render. Anime só `transform` e `opacity` (mais `stroke-dashoffset` no gráfico). Nada acima de 500ms, exceto o desenho do gráfico e o anel (até 900ms), e a contagem inicial dos KPIs (700ms).
+  - `render.js` só declara o que pode animar, com atributos (`data-tilt`, `data-realce`, `data-contar`) e o sentinela `.sentinela-fixo`. Quem decide e executa é `src/motion/`, chamado por `main.js` depois de inserir os nós.
+  - Listeners de ponteiro só em elementos estáveis: delegação no `#app`, ou elementos fixos do `index.html`. Nunca em nós que o `render.js` recria.
+  - Tilt e ímã nunca no mesmo elemento. Tabelas, linhas, gráfico e rankings não recebem nenhum dos dois.
 - **CSS** em um único `styles.css`, com variáveis na `:root` (paleta teal: `--accent`, `--accent-deep`).

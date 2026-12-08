@@ -339,7 +339,7 @@ input { font: inherit; }
   padding: 30px 0 24px;
   border-bottom: 1px solid var(--line);
   margin-bottom: 26px;
-  animation: surgir var(--dur-lento) var(--ease-out) both;
+  /* a entrada vem de motion/revelar.js (uma vez por sessao) */
 }
 
 .cabecalho-acoes {
@@ -422,7 +422,8 @@ input { font: inherit; }
   );
   /* graÃ§as ao @property la em cima, isso interpola de verdade */
   transition: --pct 900ms var(--ease-out);
-  animation: surgir-escala var(--dur-lento) var(--ease-out) both;
+  /* sem animacao propria: entra junto com o cabecalho (motion/revelar.js),
+     e o transform fica livre pro tilt de motion/ponteiro.js */
 }
 
 .anel-cr-interior {
@@ -989,18 +990,24 @@ input { font: inherit; }
   border: 1px solid var(--line);
   border-radius: var(--radius);
   margin-bottom: 18px;
-  overflow: hidden;
+  /* clip, e nao hidden: recorta os cantos arredondados do mesmo jeito, mas
+     nao vira container de rolagem -- e e isso que deixa o cabecalho sticky
+     funcionar. A entrada vem de motion/revelar.js. */
+  overflow: clip;
   background: var(--bg-elevated);
-  /* --i e definido no JS: escalona a entrada de cada periodo */
-  animation: surgir var(--dur-base) var(--ease-out) both;
-  animation-delay: calc(var(--i, 0) * 55ms);
 }
 
-/* periodo que ja estava na tela: reconstruir a secao nao e motivo pra
-   reanimar. So a primeira aparicao entra. */
-.periodo.sem-entrada { animation: none; }
+/* 1px logo acima do cabecalho: quando sai pelo topo da tela, o cabecalho
+   esta grudado (motion/fixo.js). margin negativa pra nao ocupar espaco. */
+.sentinela-fixo {
+  height: 1px;
+  margin-bottom: -1px;
+}
 
 .periodo-cabecalho {
+  position: sticky;
+  top: 0;
+  z-index: 3;
   display: flex;
   align-items: baseline;
   justify-content: space-between;
@@ -1009,6 +1016,28 @@ input { font: inherit; }
   background: var(--bg-subtle);
   border-bottom: 1px solid var(--line);
 }
+
+/* sombra como pseudo-elemento: so a opacidade transiciona */
+.periodo-cabecalho::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 100%;
+  height: 10px;
+  background: linear-gradient(rgba(14, 20, 23, 0.08), transparent);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--dur-base) var(--ease-out);
+}
+
+/* so enquanto preso: fundo translucido com desfoque e a sombra embaixo */
+.periodo-cabecalho.fixado {
+  background: rgba(245, 251, 251, 0.86);
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+}
+.periodo-cabecalho.fixado::after { opacity: 1; }
 
 .periodo-titulo {
   font-family: var(--font-display);
@@ -1390,6 +1419,61 @@ input { font: inherit; }
 }
 .esqueleto:nth-child(2) { height: 128px; }
 .esqueleto:nth-child(3) { height: 96px; opacity: 0.6; }
+
+/* ===============================================================
+   MOVIMENTO: REVELAR, REALCE, TILT E HOVER
+   (comportamento em src/motion/; aqui so a aparencia)
+   =============================================================== */
+
+/* So existe quando o JS adiciona a classe: sem JS (ou sem
+   IntersectionObserver), nada comeca escondido. */
+.revelar-pendente { opacity: 0; }
+
+/* Realce radial que segue o cursor (cartao do grafico, KPIs e anel).
+   Atras do conteudo e acima do fundo do proprio cartao: isolation cria o
+   contexto e o z-index -1 coloca o brilho entre os dois. So a opacidade
+   transiciona; --mx/--my sao escritos pelo laco de quadros. */
+[data-realce] {
+  position: relative;
+  isolation: isolate;
+}
+[data-realce]::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  pointer-events: none;
+  background: radial-gradient(
+    240px circle at var(--mx, 50%) var(--my, 50%),
+    rgba(16, 201, 202, 0.11),
+    transparent 65%
+  );
+  opacity: 0;
+  transition: opacity var(--dur-base) var(--ease-out);
+}
+[data-realce].realce-ativo::before { opacity: 1; }
+
+/* Tilt: o transform vem do JS. Nos KPIs, o realce acima faz o papel de
+   brilho (glare), entao nao ha um segundo pseudo-elemento. */
+[data-tilt] { transform-origin: center; }
+
+/* Selos e links: cor com transicao em todo lugar */
+.selo {
+  transition:
+    background var(--dur-fast) var(--ease-out),
+    color var(--dur-fast) var(--ease-out);
+}
+
+/* Ranking: um passo de 2px pra direita ao apontar. So com mouse e sem
+   pedido de movimento reduzido -- deslocamento e justamente o que o
+   reduced-motion tira. Sem tilt e sem imã em listas, tabelas e grafico. */
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  .ranking-item {
+    transition: transform var(--dur-fast) var(--ease-out);
+  }
+  .ranking-item:hover { transform: translateX(2px); }
+}
 
 /* ===============================================================
    RESPONSIVO

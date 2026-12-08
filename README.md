@@ -252,7 +252,11 @@ calculadora-cr/
 │   ├── store.js           estado em memória, chamadas ao wasm, ordenação e estatísticas
 │   ├── render.js          construção do DOM e do gráfico SVG (sem rede e sem estado de negócio)
 │   └── motion/
-│       └── index.js       preferências de movimento, laço de quadros e registro do que já animou
+│       ├── index.js       preferências de movimento, laço de quadros e registro do que já animou
+│       ├── revelar.js     revelação única ao rolar e gatilho "quando visível"
+│       ├── contar.js      contagem e interpolação dos números dos KPIs
+│       ├── ponteiro.js    ímã, tilt e realce que seguem o mouse (por delegação)
+│       └── fixo.js        detecção do cabeçalho de período preso no topo
 ├── dist/                  build de produção (gerado, fora do git)
 └── node_modules/          dependências instaladas (fora do git)
 ```
@@ -290,19 +294,41 @@ O movimento existe para deixar claras as mudanças de estado (matéria nova, mat
 
 **Tokens** (em `:root` de [styles.css](styles.css)): durações `--dur-fast` (140ms), `--dur-base` (260ms) e `--dur-slow` (460ms); curvas `--ease-out` (entradas), `--ease-in-out` (saídas) e `--ease-press` (leve overshoot, só na soltura de um toque).
 
-**O que já anima**
-- Entrada escalonada dos períodos (só na primeira aparição), do anel de CR e do painel de cadastro.
+**Efeitos com o mouse** ([src/motion/ponteiro.js](src/motion/ponteiro.js); só com mouse e sem movimento reduzido)
+
+| Efeito | Onde | Como |
+| --- | --- | --- |
+| Ímã (até 6px, volta suave) | botão "Adicionar matéria" e o seletor "Por período / Consolidado" como um todo | propriedade `translate`, que não interfere no aperto do clique |
+| Tilt 3D (até 5°, perspectiva 800px) | os 5 KPIs e o anel de CR | `transform` escrito no laço de quadros, volta suave ao sair |
+| Realce que segue o cursor | cartão do gráfico, KPIs e anel (nos KPIs e no anel ele faz o papel de brilho do tilt) | `::before` com gradiente radial, posição em `--mx`/`--my`, só a opacidade transiciona |
+| Hover | linhas das tabelas (fundo), itens dos rankings (2px para a direita), selos e links (cor) | CSS |
+
+Tabelas, linhas, gráfico e rankings nunca recebem tilt nem ímã. Os listeners ficam em elementos que não são recriados: delegação no `#app` para tilt e realce, e listeners diretos nos dois alvos do ímã, que são fixos no `index.html`. Se o usuário ligar "reduzir movimento" ou passar a usar toque, os efeitos são desligados na hora, com listeners removidos e estilos limpos.
+
+**Efeitos ao rolar e ao carregar**
+- **Revelação** ([src/motion/revelar.js](src/motion/revelar.js)): cabeçalho, cartão do gráfico, cada KPI, cada ranking e cada período (ou o bloco consolidado) entram uma vez por sessão, com fade e 14px de subida, escalonados de 50 em 50ms, quando chegam na tela (IntersectionObserver). O elemento só começa escondido se o script adicionar a classe `revelar-pendente`. Sem JS ou sem IntersectionObserver, tudo aparece normalmente.
+- **Desenho da linha** do CR acumulado: o traço se desenha (`stroke-dashoffset`, 900ms) na primeira vez que a série aparece na sessão. Ligar e desligar a série depois, ou salvar uma nota, só faz fade. A linha tracejada das notas por período entra só com fade.
+- **Contagem dos KPIs** ([src/motion/contar.js](src/motion/contar.js)): os números sobem a partir do zero uma vez (700ms) quando aparecem. Depois de salvar uma nota, só os que mudaram vão do valor anterior ao novo. O formato é o do painel: vírgula decimal e sinal na variação do CR.
+- **Cabeçalho do período fixo** ([src/motion/fixo.js](src/motion/fixo.js)): ao rolar, o cabeçalho de cada período gruda no topo. Enquanto está preso, ganha fundo translúcido com desfoque e uma sombra suave. Um sentinela de 1px observado por IntersectionObserver decide quando, sem nenhum listener de scroll lendo layout.
+
+**Outros movimentos**
 - Matéria nova: entra e recebe um destaque de fundo que some em menos de 500ms. Matéria excluída: recolhe antes de sair.
 - O número do CR geral vai do valor anterior ao novo, e o anel preenche suavemente.
 - No gráfico, séries e retas de referência entram e saem com fade.
+- O painel de cadastro abre deslizando levemente.
 
 **Movimento reduzido** (`prefers-reduced-motion: reduce`)
-- Nada se desloca, escala ou gira. As entradas viram fades de no máximo 150ms, e o conteúdo continua todo visível e funcional.
+- Sem ímã, tilt, realce, deslocamento de hover e desenho da linha.
+- A revelação vira um fade de no máximo 150ms, sem subir e sem escalonamento.
+- Os KPIs e o CR geral mostram o valor final direto, sem contagem.
+- Nada se desloca, escala ou gira. O conteúdo continua todo visível e funcional.
 - O esqueleto de carregamento e o spinner ficam parados.
-- O número do CR troca direto, sem contagem.
+- A mudança vale ao vivo, sem recarregar a página.
 
 **Toque** (`hover: none`)
-- Sem efeitos que dependem do ponteiro. Botões, links de visão e "Ver como tabela" encolhem levemente (97%) ao serem pressionados.
+- Sem ímã, tilt e realce.
+- Botões, links de visão e "Ver como tabela" encolhem levemente (97%) ao serem pressionados.
+- Revelação, contagem, desenho da linha e cabeçalho fixo continuam iguais.
 
 **Dependências:** nenhuma dependência nova foi adicionada para as animações.
 

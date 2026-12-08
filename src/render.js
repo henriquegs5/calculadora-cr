@@ -20,6 +20,7 @@ import {
   STATUS,
 } from './formato.js';
 import { NOME_MAX } from './validacao.js';
+import { primeiraVez, reduzMovimento, DURACAO, CURVA } from './motion/index.js';
 
 const NS_SVG = 'http://www.w3.org/2000/svg';
 
@@ -719,12 +720,15 @@ function criarTabela(materias, opcoes) {
   return tabela;
 }
 
-export function criarPeriodo(
-  grupo,
-  { indice = 0, novos, ordem, aoOrdenar, acoes, montarLinha, animar = true } = {}
-) {
-  const secao = el('div', { classe: `periodo${animar ? '' : ' sem-entrada'}` });
-  secao.style.setProperty('--i', indice); // escalona a entrada
+// Sentinela de 1px logo acima do cabecalho fixo: motion/fixo.js observa ele
+// pra saber quando o cabecalho grudou no topo.
+const sentinelaFixo = () => el('div', { classe: 'sentinela-fixo', attrs: { 'aria-hidden': 'true' } });
+
+// A entrada da secao (revelar ao rolar, uma vez por sessao) e decidida por
+// main.js + motion/revelar.js, nao aqui: este modulo nao guarda estado.
+export function criarPeriodo(grupo, { novos, ordem, aoOrdenar, acoes, montarLinha } = {}) {
+  const secao = el('div', { classe: 'periodo' });
+  secao.append(sentinelaFixo());
 
   const cabecalho = el('div', { classe: 'periodo-cabecalho' });
   cabecalho.append(el('p', { classe: 'periodo-titulo', texto: `Período ${grupo.periodo}` }));
@@ -760,12 +764,9 @@ export function criarPeriodo(
 // Visao consolidada: um bloco unico, sem divisao por periodo e sem filtro --
 // quem quer o recorte por periodo usa a visao principal, que ja e organizada
 // assim. A coluna de periodo aparece porque o agrupamento se perde aqui.
-export function criarBlocoConsolidado(
-  materias,
-  { ordem, aoOrdenar, acoes, novos, montarLinha, animar = true } = {}
-) {
-  const secao = el('div', { classe: `periodo${animar ? '' : ' sem-entrada'}` });
-  secao.style.setProperty('--i', 0);
+export function criarBlocoConsolidado(materias, { ordem, aoOrdenar, acoes, novos, montarLinha } = {}) {
+  const secao = el('div', { classe: 'periodo' });
+  secao.append(sentinelaFixo());
 
   const cabecalho = el('div', { classe: 'periodo-cabecalho' });
   cabecalho.append(el('p', { classe: 'periodo-titulo', texto: 'Todas as matérias' }));
@@ -916,6 +917,35 @@ function criarTabelaSerie(serie) {
   });
 }
 
+// Desenho do traco: so na PRIMEIRA vez que a serie aparece na sessao (o
+// grafico abre vazio, entao "entrar na tela" sem serie ligada nao teria o que
+// desenhar). Depois disso ligar/desligar e re-render pos-nota so fazem fade.
+//
+// So a linha SOLIDA (acumulado) e tracada: animar stroke-dasharray por cima
+// do tracejado do CR do periodo deixaria a linha solida durante o desenho e
+// tracejada de repente no fim. Ela continua entrando com o fade do grupo.
+function desenharUmaVez(id, grupo) {
+  if (id !== 'acumulado' || reduzMovimento()) return;
+  if (!grupo.isConnected) return; // ainda montando: o primeiro atualizar() roda fora do DOM
+  const caminho = grupo.querySelector('path.linha');
+  if (!caminho || typeof caminho.animate !== 'function') return;
+  if (!primeiraVez('draw:chart:acumulado')) return;
+
+  // vector-effect: non-scaling-stroke mede o traco em pixels de tela, entao o
+  // comprimento do caminho e convertido pela escala atual do SVG. A folga
+  // garante que o traco comeca inteiro escondido.
+  const escala = caminho.getScreenCTM()?.a ?? 1;
+  const comprimento = Math.ceil(caminho.getTotalLength() * Math.max(escala, 1) * 1.05) + 4;
+
+  caminho.animate(
+    [
+      { strokeDasharray: `${comprimento} ${comprimento}`, strokeDashoffset: comprimento },
+      { strokeDasharray: `${comprimento} ${comprimento}`, strokeDashoffset: 0 },
+    ],
+    { duration: DURACAO.desenho, easing: CURVA.saida }
+  );
+}
+
 // Botao-ponto: o mesmo componente pras series e pras retas. `previa` e o que
 // o mouse esta apontando agora; `fixados` e o que o clique deixou ligado.
 function criarBotaoItem({ grupo, id, rotulo, classe, valor, marca, aoMudar }) {
@@ -947,7 +977,7 @@ function criarBotaoItem({ grupo, id, rotulo, classe, valor, marca, aoMudar }) {
 }
 
 export function criarCartaoGrafico(serie) {
-  const cartao = el('div', { classe: 'cartao-grafico' });
+  const cartao = el('div', { classe: 'cartao-grafico', attrs: { 'data-realce': '' } });
   const figura = el('figure', { classe: 'grafico', attrs: { id: 'grafico-figura' } });
 
   const valoresRef = valoresReferencia(serie);
@@ -1199,7 +1229,9 @@ export function criarCartaoGrafico(serie) {
     if (mudanca && 'previa' in mudanca) previa = mudanca.previa;
 
     for (const [id, grupo] of Object.entries(gruposSerie)) {
-      grupo.classList.toggle('visivel', ligado('series', id));
+      const visivel = ligado('series', id);
+      grupo.classList.toggle('visivel', visivel);
+      if (visivel) desenharUmaVez(id, grupo);
     }
     for (const [id, reta] of Object.entries(gruposRef)) {
       reta.classList.toggle('visivel', ligado('refs', id));
@@ -1273,25 +1305,34 @@ export function criarCartaoGrafico(serie) {
 // PAINEL DE ESTATISTICAS
 // ---------------------------------------------------------------
 
-function criarTile(rotulo, valor, extra) {
+// `contador` ({ chave, valor, formato }) marca o numero pra motion/contar.js:
+// render so declara o que pode animar; quem decide se anima e o modulo de
+// movimento. data-tilt/data-realce entram na delegacao de motion/ponteiro.js.
+function criarTile(rotulo, valor, extra, contador = null) {
+  const numero = el('p', { classe: 'tile-valor', texto: valor });
+  if (contador) {
+    numero.dataset.contar = contador.chave;
+    numero.dataset.valor = String(contador.valor);
+    numero.dataset.formato = contador.formato ?? 'inteiro';
+  }
+
   return el('div', {
     classe: 'tile',
-    filhos: [
-      el('p', { classe: 'tile-rotulo', texto: rotulo }),
-      el('p', { classe: 'tile-valor', texto: valor }),
-      extra,
-    ],
+    attrs: { 'data-tilt': '', 'data-realce': '' },
+    filhos: [el('p', { classe: 'tile-rotulo', texto: rotulo }), numero, extra],
   });
 }
 
 function criarResumo(stats) {
   const caixa = el('div', { classe: 'grade-tiles' });
 
+  const inteiro = (chave, valor) => ({ chave, valor });
+
   caixa.append(
-    criarTile('Matérias', String(stats.totalMaterias)),
-    criarTile('Concluídas', String(stats.concluidas)),
-    criarTile('Aprovadas sem PF', String(stats.aprovadasSemPf)),
-    criarTile('Pendentes', String(stats.pendentes))
+    criarTile('Matérias', String(stats.totalMaterias), null, inteiro('materias', stats.totalMaterias)),
+    criarTile('Concluídas', String(stats.concluidas), null, inteiro('concluidas', stats.concluidas)),
+    criarTile('Aprovadas sem PF', String(stats.aprovadasSemPf), null, inteiro('aprovadas-sem-pf', stats.aprovadasSemPf)),
+    criarTile('Pendentes', String(stats.pendentes), null, inteiro('pendentes', stats.pendentes))
   );
 
   const variacao = stats.variacaoCr;
@@ -1308,7 +1349,8 @@ function criarResumo(stats) {
           variacao === null
             ? 'precisa de dois períodos'
             : `período ${stats.periodoAtual} vs ${stats.periodoAnterior}`,
-      })
+      }),
+      variacao === null ? null : { chave: 'variacao-cr', valor: variacao, formato: 'variacao' }
     )
   );
 
