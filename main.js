@@ -139,8 +139,6 @@ const ordensPorPeriodo = new Map(); // periodo -> { coluna, direcao }
 // A visao consolidada e um bloco unico, entao tem um estado so.
 let ordemConsolidada = null;
 
-let filtroSerie = 'ambas';
-
 let editando = null;      // id da materia com a linha aberta em edicao
 let linhaEdicao = null;   // o no dela, reaproveitado entre renderizacoes
 
@@ -148,7 +146,6 @@ let linhaEdicao = null;   // o no dela, reaproveitado entre renderizacoes
 const idsRenderizados = new Set();
 const cacheLinhas = new Map();  // id -> { assinatura, node }
 const secoesVistas = new Set(); // periodos (ou 'consolidado') que ja entraram
-let animarGrafico = true;
 let crAnterior = null;
 
 function zerarUi() {
@@ -159,7 +156,6 @@ function zerarUi() {
   ordemConsolidada = null;
   editando = null;
   linhaEdicao = null;
-  animarGrafico = true;
   crAnterior = null;
   fecharForm();
   $('lista-periodos').replaceChildren();
@@ -350,13 +346,6 @@ function ordenarConsolidado(coluna) {
   renderizar();
 }
 
-function trocarFiltroSerie(id) {
-  if (id === filtroSerie) return;
-  filtroSerie = id;
-  animarGrafico = true; // serie nova: vale redesenhar o traco
-  renderizar();
-}
-
 // ---------------------------------------------------------------
 // CONTADOR DO CR
 // ---------------------------------------------------------------
@@ -447,18 +436,10 @@ function renderizarStats(resultado) {
 
   if (!stats) {
     painel.replaceChildren();
-    animarGrafico = true; // proxima vez que aparecer, aparece animando
     return;
   }
 
-  painel.replaceChildren(
-    criarPainelEstatisticas(stats, {
-      filtro: filtroSerie,
-      aoTrocarFiltro: trocarFiltroSerie,
-      animar: animarGrafico,
-    })
-  );
-  animarGrafico = false;
+  painel.replaceChildren(criarPainelEstatisticas(stats));
 }
 
 function renderizar() {

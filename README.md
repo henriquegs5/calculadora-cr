@@ -1,81 +1,127 @@
 # calculadora-cr
 
-Uma calculadora de Coeficiente de Rendimento (CR) acadêmico: cadastre suas matérias por
-período, lance as notas conforme elas saem e acompanhe a evolução do seu CR — geral, por
-período e acumulado — em tempo real, com gráfico, rankings e simulação de arredondamento.
+Calculadora de **Coeficiente de Rendimento (CR)** acadêmico. Você cadastra as matérias de cada período, lança as notas conforme elas saem e acompanha o CR geral, por período e acumulado, com gráfico e rankings. Cada pessoa entra com email e senha e só enxerga as próprias matérias.
 
-Multiusuário, com login por email/senha. Cada pessoa só vê e edita as próprias matérias.
+Toda a conta (médias, regra da PF, arredondamento e CRs) é feita por um módulo em **C compilado para WebAssembly**. O JavaScript só monta a entrada, chama o módulo e mostra o resultado.
 
-## Por que existe
+## O que é o CR e qual fórmula esta calculadora usa
 
-Faculdades calculam o CR com regras específicas (média parcial, dispensa de PF, arredondamento
-com empate) que variam de instituição para instituição, e planilha manual cansa rápido depois
-do terceiro período. Este projeto automatiza a conta, mas devolve ao usuário exatamente as
-decisões que são delicadas: quando um empate de arredondamento (ex.: 8,85) some para um lado
-ou outro, quem decide é a instituição do usuário, não o software — por isso a interface pede
-essa escolha explicitamente ao invés de arredondar sozinha.
+O CR resume o desempenho do aluno em um único número: a média das notas finais das matérias, ponderada pelo peso de cada uma. As regras abaixo foram conferidas em [calculacr.c](calculacr.c) e [src/formato.js](src/formato.js). Instituições diferentes usam regras diferentes, então estas são as **desta** calculadora.
+
+**1. Média parcial da matéria**
+
+| Notas lançadas | Média parcial |
+| --- | --- |
+| nenhuma | não existe (status `SEM_NOTAS`) |
+| só P1 ou só P2 | a própria nota (status `PARCIAL`) |
+| P1 e P2 | `(P1 + P2) / 2` |
+
+**2. Média final da matéria** (com P1 e P2 lançadas)
+
+- Parcial `>= 7`: a média final é a própria parcial. A PF não entra na conta. Status `FINAL`.
+- Parcial `< 7` sem PF: status `AGUARDANDO_PF`, e a média exibida é a parcial.
+- Parcial `< 7` com PF: média final `(parcial + PF) / 2`. Status `FINAL`.
+
+**3. Arredondamento para 1 casa decimal**
+
+Primeiro o valor é arredondado para 2 casas. Depois, olhando a segunda casa:
+
+- menor que 5: desce (6,43 vira 6,4);
+- maior que 5: sobe (4,96 vira 5,0);
+- exatamente 5 (ex.: 8,85): é um **empate**. A calculadora não decide, quem escolhe é o usuário (8,8 ou 8,9). Sem escolha, vale o valor com 2 casas (8,85).
+
+**4. CR**
+
+```
+CR = soma(média_final × peso) / soma(pesos)
+```
+
+- Usa a média final **já arredondada** de cada matéria.
+- Matérias `SEM_NOTAS` ficam de fora. Matérias `PARCIAL` e `AGUARDANDO_PF` entram com a média que já existe, para refletir o efeito de uma nota em tempo real.
+- Peso vazio no cadastro vale 1.
+- **CR geral**: todas as matérias.
+- **CR do período N**: só as matérias do período N.
+- **CR acumulado no período N**: todas as matérias com período menor ou igual a N.
+
+**5. Situação**
+
+Matéria com status `FINAL` e média `>= 5` é **aprovada**, abaixo disso **reprovada** (constante `NOTA_APROVACAO` em [src/formato.js](src/formato.js)). Matéria que ainda espera nota não é julgada.
 
 ## Funcionalidades
 
-- **Cadastro de matérias** por nome, período, peso e notas (P1, P2, PF) — só nome e período
-  são obrigatórios.
-- **PF condicional**: o campo só habilita quando a média parcial `(P1+P2)/2` fica abaixo de 7,
-  e a interface avisa o motivo quando ele está desabilitado.
-- **Edição inline**, direto na linha da matéria, sem modal.
-- **Empate de arredondamento**: quando a segunda casa decimal da média é exatamente `5`
-  (ex.: 8,85), o sistema não decide por conta própria — mostra setas para o usuário escolher
-  entre o piso (8,8) e o teto (8,9). Mexer em qualquer nota depois descarta a escolha.
-- **CR geral, por período e acumulado**, recalculados a cada mudança.
-- **Painel de estatísticas**: gráfico de evolução do CR (SVG, sem bibliotecas), ranking das
-  melhores médias e melhores períodos, e um resumo (matérias concluídas, aprovadas sem PF,
-  pendentes, variação do CR).
-- **Visão consolidada**, com todas as matérias de todos os períodos em uma lista só.
-- **Ordenação** por P1, P2, PF ou média, com estado independente por período.
-- Interface acessível (foco visível, `aria-label`, `aria-sort`, `disabled` reais) e responsiva.
+**Cálculos automáticos** (recalculados a cada alteração)
+- Média parcial, final e status de cada matéria.
+- CR geral (mostrado no anel do topo), CR de cada período e CR acumulado.
+- Arredondamento com tratamento de empate, como descrito acima.
 
-## Como funciona (visão geral)
+**Cadastro e edição**
+- Cadastro por nome, período, peso e notas P1, P2 e PF. Só nome e período são obrigatórios.
+- A PF só habilita quando a parcial (P1+P2)/2 fica abaixo de 7. Se a parcial sobe para 7 ou mais, a PF é esvaziada e desabilitada (o valor digitado fica guardado na tela e volta se a parcial cair de novo).
+- Edição direto na linha (notas e peso). Enter salva e Escape cancela. Nome e período não mudam depois de criados.
+- Exclusão de matéria.
+- Mexer em qualquer nota descarta a escolha de arredondamento daquela matéria.
+- Quando há empate, aparecem setas para escolher entre piso, valor cheio e teto.
 
-```
-┌─────────────┐      ┌──────────────┐      ┌────────────────────┐
-│  Interface   │ ───► │  store.js    │ ───► │  calculadora_cr.wasm │
-│ (DOM puro)   │ ◄─── │ (orquestra)  │ ◄─── │  (módulo em C)       │
-└─────────────┘      └──────┬───────┘      └────────────────────┘
-                             │
-                             ▼
-                      ┌──────────────┐
-                      │   Supabase   │
-                      │ (auth + BD)  │
-                      └──────────────┘
-```
+**Validações**
+- Nome obrigatório, até 99 caracteres, sem vírgula nem quebra de linha.
+- Período obrigatório, inteiro de 0 a 19.
+- Peso inteiro maior que zero (vazio vira 1).
+- Notas entre 0 e 10. Os campos só aceitam dígitos, com até 2 casas decimais, e aceitam vírgula ou ponto.
 
-Toda a **lógica de cálculo** (média parcial, regra da PF, arredondamento, CR por período e
-acumulado) mora em um módulo escrito em **C**, compilado para **WebAssembly**. O JavaScript
-nunca reimplementa essa conta — ele só serializa as matérias em texto, manda para o wasm, e
-interpreta o resultado que volta. Isso garante que o cálculo é sempre o mesmo, testável
-isoladamente do lado do C, e rápido mesmo com muitas matérias.
+**Visões**
+- **Por período** (`#/periodos`): matérias agrupadas por período, com o CR do período e o acumulado. Mostra também o painel de estatísticas.
+- **Consolidado** (`#/consolidado`): todas as matérias em uma lista só, com coluna de período.
+- Ordenação por P1, P2, PF ou média (1º clique decrescente, 2º crescente, 3º volta à ordem alfabética). No modo por período, cada período tem a sua ordenação.
 
-O **Supabase** guarda as matérias por usuário (com Row Level Security: cada pessoa só acessa
-as próprias linhas) e cuida da autenticação. O cálculo em si sempre roda sobre o estado em
-memória do navegador, então simulações ("e se eu tirar 8 na PF?") são instantâneas, sem ida e
-volta ao banco.
+**Painel de estatísticas** (visão por período)
+- **Gráfico de evolução do CR** (SVG feito à mão, sem biblioteca). Ele abre vazio e cada item entra por um botão: passar o mouse mostra enquanto o cursor estiver em cima, clicar fixa.
+  - Séries: *Notas por período* e *CR acumulado*.
+  - Retas de referência, na coluna à esquerda, cada uma com sua cor: *Média dos períodos* (média simples dos CRs de cada período), *Média dos CRs* (média simples dos CRs acumulados) e *CR atual* (último CR acumulado).
+  - Passar o mouse sobre o gráfico (ou usar as setas do teclado) mostra uma dica com os valores do período.
+  - "Ver como tabela" mostra os mesmos números em formato de tabela.
+  - O que você fixou permanece ao lançar notas, mas volta ao zero ao recarregar a página.
+- Resumo: matérias, concluídas, aprovadas sem PF, pendentes e variação do CR acumulado entre os dois últimos períodos.
+- Rankings: 5 melhores médias de matérias e 5 melhores períodos.
 
-## Rodando localmente
+**Outras**
+- Login, cadastro e logout com email e senha. Cada usuário só acessa as próprias matérias.
+- Layout responsivo e controles acessíveis (foco visível, `aria-label`, `aria-sort`).
 
-### Pré-requisitos
+## Tecnologias
 
-- [Node.js](https://nodejs.org/) 18+
-- Uma conta e um projeto no [Supabase](https://supabase.com/) (gratuito)
-- (Só se for recompilar o C) [Emscripten](https://emscripten.org/)
+- **C** (calculacr.c) compilado para **WebAssembly** com Emscripten.
+- **JavaScript** puro (módulos ES), sem framework de interface.
+- **Vite** 5 como servidor de desenvolvimento e empacotador.
+- **Supabase** (`@supabase/supabase-js` 2) para autenticação e banco Postgres com Row Level Security.
+- **SVG** feito à mão para o gráfico e **CSS** puro.
 
-### 1. Instalar dependências
+## Pré-requisitos
+
+| Item | Versão | Para quê |
+| --- | --- | --- |
+| [Node.js](https://nodejs.org/) | 18 ou 20+ (testado com 20.20.2) | rodar o Vite |
+| npm | vem com o Node (testado com 10.8.2) | instalar dependências |
+| [Git](https://git-scm.com/) | qualquer versão recente | clonar o repositório |
+| Projeto no [Supabase](https://supabase.com/) | plano gratuito basta | login e banco de dados |
+| Navegador moderno | com suporte a WebAssembly | usar a aplicação |
+| GCC | opcional | testar o C em modo nativo |
+| [Emscripten](https://emscripten.org/) | opcional | só se você alterar o C e precisar recompilar o wasm |
+
+O módulo wasm já vem compilado no repositório (`calculadora_cr.js` e `calculadora_cr.wasm`), então Emscripten e GCC **não** são necessários para rodar o projeto.
+
+## Instalação e execução local
+
+### 1. Clonar e instalar
 
 ```bash
+git clone https://github.com/henriquegs5/calculadora-cr.git
+cd calculadora-cr
 npm install
 ```
 
-### 2. Configurar o Supabase
+### 2. Criar a tabela no Supabase
 
-Crie um projeto no Supabase e, no editor SQL, crie a tabela de matérias com RLS:
+No painel do seu projeto Supabase, abra o **SQL Editor** e rode:
 
 ```sql
 create table public.materias (
@@ -103,56 +149,56 @@ create policy "usuário deleta só as próprias"
   on public.materias for delete using (auth.uid() = user_id);
 ```
 
-Depois, copie `env.example` para `.env` e preencha com os dados do seu projeto
-(**Project Settings → API** no painel do Supabase):
+O repositório não tem um arquivo de schema. Este SQL foi montado a partir das colunas que o código usa (`id, nome, peso, p1, p2, pf, periodo, media_ajustada, user_id`) e da chave única `(user_id, nome, periodo)`.
+
+### 3. Configurar as variáveis de ambiente
+
+Copie o modelo e preencha com os dados do seu projeto (**Project Settings → API** no Supabase):
 
 ```bash
+# Linux/macOS/Git Bash
 cp env.example .env
+
+# Windows (PowerShell ou cmd)
+copy env.example .env
 ```
 
-```
+Conteúdo do `.env`:
+
+```env
 VITE_SUPABASE_URL=https://SEU_PROJETO.supabase.co
 VITE_SUPABASE_ANON_KEY=SUA_CHAVE_ANON_AQUI
 ```
 
-O `.env` nunca deve ser commitado — já está no `.gitignore`.
+Use a chave **anon (public)**, nunca a `service_role`. O `.env` está no `.gitignore` e não deve ser commitado.
 
-### 3. Rodar em desenvolvimento
+### 4. Iniciar
 
 ```bash
 npm run dev
 ```
 
-Abre em `http://localhost:5173` (ou a porta que o Vite indicar). Crie uma conta na tela de
-login (o Supabase pode exigir confirmação por email, dependendo da configuração do projeto).
+Abra **http://localhost:5173**. Na tela de login, clique em **Criar conta** e depois em **Entrar**. Dependendo da configuração do Supabase, pode ser preciso confirmar o email antes de entrar.
 
-### 4. Build de produção
+### Build de produção
 
 ```bash
-npm run build   # gera a pasta dist/
-npm run preview # serve o build localmente, para testar antes de publicar
+npm run build     # gera a pasta dist/
+npm run preview   # serve o build localmente para conferir
 ```
 
-O módulo wasm já vem compilado no repositório (`calculadora_cr.js` + `calculadora_cr.wasm`),
-então não é preciso ter o Emscripten instalado só para rodar o projeto.
+### Testar a lógica em C (opcional)
 
-## Recompilando o C (opcional)
-
-O código-fonte do módulo de cálculo está em `calculacr.c`. Só é preciso recompilar se você
-alterar essa lógica.
-
-**Testar nativamente** (fora do wasm, útil para depurar a lógica em si):
+O arquivo [calculacr.c](calculacr.c) tem um `main()` com casos de teste que só compila fora do Emscripten. Ele imprime o resultado de cada caso no terminal, e os comentários no próprio código dizem o que esperar de cada linha:
 
 ```bash
 gcc calculacr.c -o teste -lm
-./teste
+./teste          # no Windows: teste.exe
 ```
 
-O próprio arquivo tem um `main()` com casos de teste (parcial, empate, arredondamento,
-aprovação por PF etc.) que só compila fora do Emscripten.
+### Recompilar o wasm (opcional)
 
-**Compilar para WebAssembly**, com o [Emscripten](https://emscripten.org/docs/getting_started/downloads.html)
-instalado e o `emsdk` ativado no terminal:
+Só é necessário se você alterar o `calculacr.c`. Com o Emscripten instalado e ativado no terminal:
 
 ```bash
 emcc calculacr.c -o calculadora_cr.js \
@@ -161,33 +207,57 @@ emcc calculacr.c -o calculadora_cr.js \
   -O2
 ```
 
-Isso gera `calculadora_cr.js` (o "glue code" que carrega o `.wasm` e expõe funções chamáveis
-do JS) e `calculadora_cr.wasm` (o binário compilado). Os dois substituem os arquivos
-equivalentes na raiz do projeto.
+Isso substitui `calculadora_cr.js` e `calculadora_cr.wasm` na raiz do projeto. O nome do módulo exportado (`criarModuloCalculadora`) é o que [src/wasm.js](src/wasm.js) importa; se o comando mudar, confira se esse nome continua igual.
 
-## Arquitetura do código
+## Como usar
+
+1. Entre na aplicação e clique em **Adicionar matéria**.
+2. Preencha nome e período (peso e notas são opcionais) e clique em **Adicionar**. Dá para cadastrar várias seguidas.
+3. As notas podem ser lançadas depois, pelo lápis na linha da matéria.
+
+**Exemplo.** Período 1, duas matérias:
+
+| Matéria | Peso | P1 | P2 | PF | Média final | Situação |
+| --- | --- | --- | --- | --- | --- | --- |
+| Cálculo 2 | 4 | 8,0 | 6,0 | (desabilitada) | 7,0 | aprovado |
+| Física 1 | 3 | 5,0 | 5,5 | 7,5 | 6,4 | aprovado |
+
+- Cálculo 2: parcial `(8+6)/2 = 7,00`. Como é `>= 7`, a PF é dispensada.
+- Física 1: parcial `5,25` (abaixo de 7), então entra a PF: `(5,25+7,5)/2 = 6,375`, que arredonda para 6,4.
+- CR do período 1 = `(7,0×4 + 6,4×3) / 7` = **6,74**. Como é o único período, o CR geral e o acumulado também são 6,74.
+
+Exemplo de empate: P1 = 8,8 e P2 = 8,9 dão média `8,85`. A linha mostra setas para escolher 8,8 ou 8,9. Sem escolha, a média continua 8,85.
+
+Os valores do exemplo foram calculados à mão a partir das regras do código, não copiados da tela.
+
+## Estrutura de pastas
 
 ```
-calculacr.c            lógica de cálculo do CR, compilada para wasm
-calculadora_cr.js       "glue code" gerado pelo Emscripten (não editar à mão)
-calculadora_cr.wasm     binário wasm compilado
-index.html              esqueleto da página (login + app)
-main.js                 ponto de entrada: liga eventos, auth e store à interface
-styles.css              todo o CSS do projeto
-src/
-  wasm.js               ponte para o módulo C (aloca/libera memória, chama calcularTudo)
-  formato.js             serialização JS ↔ C (puro), formatação numérica, regra de PF/aprovação
-  validacao.js           validação de dados antes de mandar pro wasm ou pro banco
-  supabase.js            CRUD de matérias (Supabase)
-  auth.js                autenticação (login, cadastro, logout, sessão)
-  store.js               estado em memória + orquestração (liga wasm, supabase e a UI)
-  render.js              construção do DOM — módulo puro, sem rede e sem estado
+calculadora-cr/
+├── calculacr.c            lógica de cálculo (médias, PF, arredondamento, CRs) em C
+├── calculadora_cr.js      "glue code" gerado pelo Emscripten (não editar à mão)
+├── calculadora_cr.wasm    módulo C compilado
+├── index.html             esqueleto da página (tela de login e app)
+├── main.js                ponto de entrada: liga eventos, autenticação e store à interface
+├── styles.css             todo o CSS
+├── vite.config.js         configuração do Vite (trata o .wasm como arquivo estático)
+├── package.json           dependências e scripts (dev, build, preview)
+├── env.example            modelo do arquivo .env
+├── src/
+│   ├── wasm.js            ponte JS ↔ wasm (aloca e libera memória, chama calcularTudo)
+│   ├── formato.js         conversão JS ↔ texto do C, formatação numérica, regras de PF e aprovação
+│   ├── validacao.js       validação dos dados antes de ir para o wasm e para o banco
+│   ├── supabase.js        CRUD de matérias no Supabase
+│   ├── auth.js            login, cadastro, logout e sessão
+│   ├── store.js           estado em memória, chamadas ao wasm, ordenação e estatísticas
+│   └── render.js          construção do DOM e do gráfico SVG (sem rede e sem estado de negócio)
+├── dist/                  build de produção (gerado, fora do git)
+└── node_modules/          dependências instaladas (fora do git)
 ```
 
-### O contrato entre JS e C
+### Contrato entre JS e C
 
-O JS manda uma linha de texto por matéria, separada por `\n`, com valores ausentes como
-`nan`:
+O JS envia uma linha por matéria, valores ausentes como `nan`:
 
 ```
 nome,peso,p1,p2,pf,periodo,media_ajustada
@@ -196,45 +266,39 @@ nome,peso,p1,p2,pf,periodo,media_ajustada
 O C devolve:
 
 ```
-nome,peso,p1,p2,pf,periodo,mediafinal,status   (uma por matéria, mesma ordem da entrada)
+nome,peso,p1,p2,pf,periodo,mediafinal,status   (uma por matéria, na mesma ordem)
 CR_GERAL,<valor>
 CR_PERIODO,<período>,<valor>                   (períodos em ordem crescente)
 CR_ACUMULADO,<período>,<valor>                 (períodos em ordem crescente)
 ```
 
-`status` é um de `SEM_NOTAS`, `PARCIAL`, `AGUARDANDO_PF` ou `FINAL`.
+Por isso o nome da matéria não pode ter vírgula nem quebra de linha. O limite de 20 períodos (0 a 19) também vem do C (`MAX_PERIODOS`).
 
-### Regras de cálculo (no C, não reimplementadas em JS)
+## Problemas comuns
 
-- **Média parcial**: `(P1 + P2) / 2`.
-- **Dispensa de PF**: se a parcial for **≥ 7**, a média final é a própria parcial — a PF nem
-  entra na conta. Caso contrário, a final é `(parcial + PF) / 2`.
-- **Arredondamento**: a média final tem 1 casa decimal.
-  - segunda casa `< 5` → desce (6,43 → 6,4)
-  - segunda casa `> 5` → sobe (4,96 → 5,0)
-  - segunda casa `== 5` → **empate**: instituições diferentes resolvem isso de formas
-    diferentes (o CEFET, por exemplo, faz 8,85 → 8,8 mas 9,75 → 9,8), então quem decide é o
-    usuário. Sem escolha feita, o valor cheio (8,85) é o que vale — inclusive para fins de
-    aprovação.
-- **CR acumulado no período N** = média ponderada por peso de todas as matérias com
-  `período ≤ N`.
-- O `status` deriva só das notas lançadas; arredondar ou ajustar a média nunca fecha uma
-  matéria que ainda está pendente.
+**Tela em branco ou erro `supabaseUrl is required` no console.** O `.env` não existe ou está sem valores. Crie-o a partir do `env.example` e **reinicie** o `npm run dev` (o Vite só lê o `.env` ao iniciar).
 
-Essas regras existem só em `calculacr.c`. O JavaScript faz ordenação, formatação de texto,
-ranking e o gráfico — nunca reimplementa a conta.
+**`Erro ao listar materias` ou `relation "public.materias" does not exist`.** A tabela não foi criada. Rode o SQL do passo 2 no Supabase.
 
-## Stack
+**Criei a conta, mas não consigo entrar.** O Supabase provavelmente exige confirmação por email. Confirme pelo link recebido ou desative a confirmação em Authentication, nas configurações do projeto.
 
-- [Vite](https://vitejs.dev/) + JavaScript vanilla (ES modules), sem framework de UI
-- [Supabase](https://supabase.com/) para autenticação e banco (Postgres + Row Level Security)
-- **C compilado para WebAssembly** (via [Emscripten](https://emscripten.org/)) para o cálculo
-- SVG puro para o gráfico (sem biblioteca de charts)
+**Porta 5173 ocupada.** O Vite sobe na próxima porta livre e mostra o endereço no terminal. Para fixar outra porta: `npm run dev -- --port 3000`.
 
-## Segurança
+**`npm install` falha ou o Vite não inicia.** Confira `node -v`: precisa ser 18 ou 20+. Apague `node_modules` e rode `npm install` de novo.
 
-- Row Level Security no Supabase: cada usuário só lê/escreve as próprias matérias, garantido
-  pelo banco — não só pela aplicação.
-- Nenhum dado do usuário é inserido como HTML (`textContent` em todo lugar); os únicos SVGs
-  com `innerHTML`-like são ícones fixos do próprio código.
-- `.env` com as chaves do Supabase nunca é commitado.
+**`Falha ao carregar o wasm` ou erro 404 em `calculadora_cr.wasm`.** Confirme que `calculadora_cr.js` e `calculadora_cr.wasm` estão na raiz do projeto, lado a lado. Se recompilou, os dois precisam ser regenerados juntos.
+
+**O campo PF está desabilitado.** É esperado: ele só habilita quando P1 e P2 estão preenchidas e a parcial é menor que 7.
+
+**Uma matéria cadastrada com nome e período iguais dá erro.** A tabela tem chave única `(user_id, nome, periodo)`. Use outro nome ou período.
+
+## Contribuindo
+
+1. Faça um fork e crie uma branch para a sua mudança.
+2. Rode `npm run dev` e teste no navegador. Se mexer no C, rode também o teste nativo.
+3. Atualize este README junto com a mudança (funcionalidades, fórmula, comandos ou estrutura de pastas). As regras de trabalho estão em [CLAUDE.md](CLAUDE.md).
+4. Abra um pull request descrevendo o que mudou e por quê.
+
+## Licença
+
+O repositório não tem arquivo de licença, então nenhuma licença foi definida. Antes de reutilizar ou redistribuir o código, fale com o autor.

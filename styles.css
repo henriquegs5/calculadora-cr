@@ -1,4 +1,4 @@
-/* styles.css */
+﻿/* styles.css */
 
 @import url('https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Inter:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500;600&display=swap');
 
@@ -44,6 +44,12 @@
 
   --radius: 12px;
   --radius-sm: 8px;
+
+  /* retas de referencia do grafico: tons ao redor do teal, sem competir
+     com as series (accent = acumulado, cinza = periodo) */
+  --ref-media-periodos: #b8720c;
+  --ref-media-crs: #4a6fa5;
+  --ref-cr-atual: #0a8f90;
 }
 
 *, *::before, *::after { box-sizing: border-box; }
@@ -387,7 +393,7 @@ input { font: inherit; }
     var(--accent) calc(var(--pct) * 1%),
     var(--line) calc(var(--pct) * 1%)
   );
-  /* graças ao @property la em cima, isso interpola de verdade */
+  /* graÃ§as ao @property la em cima, isso interpola de verdade */
   transition: --pct 900ms var(--ease-out);
   animation: surgir-escala var(--dur-lento) var(--ease-out) both;
 }
@@ -555,34 +561,102 @@ input { font: inherit; }
   margin-bottom: 4px;
 }
 
-.filtro-serie {
-  display: inline-flex;
-  gap: 2px;
-  padding: 2px;
-  background: var(--bg-subtle);
-  border: 1px solid var(--line);
-  border-radius: 100px;
+/* ---------------------------------------------------------------
+   ITENS LIGAVEIS DO GRAFICO (series e retas de referencia)
+   Um so gesto: mouse em cima MOSTRA, clique FIXA. Repouso = texto cinza
+   sem caixa; so a cor do ponto avisa que ha algo ali.
+   --------------------------------------------------------------- */
+
+.grafico-refs-coluna,
+.seletor-series {
+  --cor: var(--ink-faint);
 }
 
-.botao-filtro {
+.item-ref.ref-media-periodos { --cor: var(--ref-media-periodos); }
+.item-ref.ref-media-crs      { --cor: var(--ref-media-crs); }
+.item-ref.ref-cr-atual       { --cor: var(--ref-cr-atual); }
+
+.item-grafico {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
   border: none;
   background: none;
-  padding: 5px 11px;
-  border-radius: 100px;
+  padding: 4px 8px;
+  border-radius: var(--radius-sm);
   font-size: 0.75rem;
-  font-weight: 500;
   color: var(--ink-muted);
+  text-align: left;
   white-space: nowrap;
   transition:
     background var(--dur-micro) var(--ease-out),
     color var(--dur-micro) var(--ease-out);
 }
-.botao-filtro:hover { color: var(--ink); }
-.botao-filtro.ativo {
-  background: var(--bg);
-  color: var(--ink);
-  box-shadow: 0 1px 2px rgba(14, 20, 23, 0.08);
+.item-grafico:hover,
+.item-grafico.fixado { color: var(--ink); }
+.item-grafico:hover { background: var(--bg-subtle); }
+
+/* ponto: anel vazio em repouso, cheio quando fixado, meio-termo na previa */
+.item-ponto {
+  flex: none;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  border: 1.5px solid var(--cor);
+  background: transparent;
+  transition:
+    background var(--dur-micro) var(--ease-out),
+    transform var(--dur-micro) var(--ease-spring);
 }
+.item-grafico:hover .item-ponto { transform: scale(1.25); }
+.item-grafico.previa .item-ponto { background: color-mix(in srgb, var(--cor) 45%, transparent); }
+.item-grafico.fixado .item-ponto { background: var(--cor); }
+
+.item-valor {
+  margin-left: auto;
+  padding-left: 10px;
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-weight: 500;
+  color: var(--ink);
+}
+
+/* series: a chave de linha faz o papel do ponto; fica apagada ate ligar */
+.item-serie svg { opacity: 0.45; transition: opacity var(--dur-micro) var(--ease-out); }
+.item-serie:hover svg,
+.item-serie.previa svg,
+.item-serie.fixado svg { opacity: 1; }
+.item-serie.fixado { background: var(--bg-subtle); }
+
+.seletor-series { display: inline-flex; gap: 2px; flex-wrap: wrap; }
+
+.grafico-corpo {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 6px 14px;
+  align-items: start;
+}
+
+.grafico-refs-coluna {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding-top: 14px;
+  min-width: 172px;
+}
+.grafico-refs-coluna .item-grafico { width: 100%; }
+
+.grafico-aviso {
+  position: absolute;
+  inset: 0 0 32px;
+  display: grid;
+  place-items: center;
+  margin: 0;
+  font-size: 0.78rem;
+  color: var(--ink-faint);
+  pointer-events: none;
+}
+.grafico-aviso[hidden] { display: none; }
 
 /* ---------------------------------------------------------------
    GRAFICO (SVG na mao)
@@ -640,11 +714,35 @@ input { font: inherit; }
   stroke-dasharray: 5 4;
 }
 
+/* retas de referencia: finas e solidas, discretas mas inteiramente legiveis.
+   Invisiveis ate o item correspondente ser apontado ou fixado. */
+.ref-linha {
+  stroke: var(--cor);
+  stroke-width: 1.25;
+  vector-effect: non-scaling-stroke;
+  opacity: 0;
+  transition: opacity var(--dur-base) var(--ease-out);
+  pointer-events: none;
+}
+.ref-linha.visivel { opacity: 0.8; }
+.ref-linha.ref-media-periodos { --cor: var(--ref-media-periodos); }
+.ref-linha.ref-media-crs      { --cor: var(--ref-media-crs); }
+.ref-linha.ref-cr-atual       { --cor: var(--ref-cr-atual); }
+
+/* series: tambem entram por botao, entao ficam ocultas por padrao */
+.serie-grupo {
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--dur-base) var(--ease-out);
+}
+.serie-grupo.visivel { opacity: 1; }
+
 .ponto { stroke-dasharray: none; }
 .ponto.serie-acumulado { fill: var(--accent); stroke: var(--bg); stroke-width: 2; }
 .ponto.serie-periodo   { fill: var(--ink-faint); stroke: var(--bg); stroke-width: 1.5; r: 3; }
 
 .ponta-rotulo {
+  stroke: none;
   font-family: var(--font-mono);
   font-size: 11px;
   font-weight: 600;
@@ -655,25 +753,6 @@ input { font: inherit; }
   stroke-width: 2;
   stroke-linecap: round;
 }
-
-/* entrada: o acumulado se DESENHA, o resto so aparece. Animar as duas linhas
-   ao mesmo tempo faria o olho nao saber qual seguir. */
-.grafico.animando .linha.serie-acumulado {
-  stroke-dasharray: 1400;
-  stroke-dashoffset: 1400;
-  animation: tracar 900ms var(--ease-out) both;
-}
-.grafico.animando .linha.serie-periodo,
-.grafico.animando .ponta-rotulo {
-  animation: aparecer var(--dur-lento) var(--ease-out) both;
-  animation-delay: 420ms;
-}
-.grafico.animando .ponto {
-  animation: aparecer var(--dur-base) var(--ease-out) both;
-  animation-delay: 560ms;
-}
-
-@keyframes tracar { to { stroke-dashoffset: 0; } }
 
 .grafico-cursor {
   stroke: var(--line-strong);
@@ -730,20 +809,6 @@ input { font: inherit; }
   gap: 12px;
   flex-wrap: wrap;
   padding: 4px 0 6px;
-}
-
-.grafico-legenda {
-  display: flex;
-  gap: 16px;
-  flex-wrap: wrap;
-}
-
-.legenda-item {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 0.75rem;
-  color: var(--ink-muted);
 }
 
 .grafico-tabela summary {
@@ -1187,7 +1252,7 @@ input { font: inherit; }
 .btn-remover:hover { color: var(--danger); background: var(--danger-wash); }
 
 /* confirmar/cancelar pertencem a uma linha que JA esta aberta em edicao:
-   escondê-los no hover seria esconder a saida do modo */
+   escondÃª-los no hover seria esconder a saida do modo */
 .materia-linha.editando .btn-linha { opacity: 1; }
 .btn-confirmar { color: var(--accent-deep); }
 .btn-confirmar:hover { background: var(--accent-wash); }
@@ -1376,6 +1441,16 @@ input { font: inherit; }
   .materia-linha.editando .materia-acoes { justify-self: start; }
 
   .grafico-rodape { align-items: flex-start; }
+
+  /* sem largura pra coluna lateral: as referencias viram uma fileira acima */
+  .grafico-corpo { grid-template-columns: 1fr; }
+  .grafico-refs-coluna {
+    flex-direction: row;
+    flex-wrap: wrap;
+    padding-top: 6px;
+    min-width: 0;
+  }
+  .grafico-refs-coluna .item-grafico { width: auto; }
 }
 
 /* no desktop o agrupador de notas nao existe como caixa:

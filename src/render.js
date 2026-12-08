@@ -797,11 +797,14 @@ export function criarBlocoConsolidado(
 // GRAFICO DE EVOLUCAO DO CR
 // ---------------------------------------------------------------
 // SVG na mao: o projeto depende so de @supabase/supabase-js + Vite, e uma
-// biblioteca de grafico pesaria mais do que ajudaria pra duas linhas -- alem
-// de dificultar animar o tracado na entrada.
+// biblioteca de grafico pesaria mais do que ajudaria.
 //
-// As duas series ficam na MESMA escala (as duas sao CR de 0 a 10): nada de
-// segundo eixo, que inventaria correlacao onde nao tem.
+// Tudo no grafico e "opt-in": ele abre limpo e cada item (duas series e tres
+// retas de referencia) entra por um botao discreto. O mesmo gesto vale pra
+// todos: passar o mouse MOSTRA enquanto estiver em cima, clicar FIXA.
+//
+// Como nada e reconstruido ao ligar/desligar, o dominio do eixo Y e calculado
+// sobre TODOS os dados -- senao a escala pularia a cada clique.
 
 const VB = { largura: 660, altura: 240 };
 const PAD = { esq: 40, dir: 54, topo: 20, baixo: 32 };
@@ -810,23 +813,36 @@ const PLOT = {
   altura: VB.altura - PAD.topo - PAD.baixo,
 };
 
-export const FILTROS_SERIE = [
-  { id: 'ambas', rotulo: 'Ambas' },
-  { id: 'periodo', rotulo: 'Só período' },
-  { id: 'acumulado', rotulo: 'Só acumulado' },
-];
-
 const SERIES = {
   // ordem importa: o acumulado desenha por cima, e ele a linha principal
-  periodo: { chave: 'cr', rotulo: 'CR do período', classe: 'serie-periodo' },
+  periodo: { chave: 'cr', rotulo: 'Notas por período', classe: 'serie-periodo' },
   acumulado: { chave: 'acumulado', rotulo: 'CR acumulado', classe: 'serie-acumulado' },
 };
 
-const VISIVEIS = {
-  ambas: ['periodo', 'acumulado'],
-  periodo: ['periodo'],
-  acumulado: ['acumulado'],
+const REFS = {
+  mediaPeriodos: { rotulo: 'Média dos períodos', classe: 'ref-media-periodos' },
+  mediaCrs: { rotulo: 'Média dos CRs', classe: 'ref-media-crs' },
+  crAtual: { rotulo: 'CR atual', classe: 'ref-cr-atual' },
 };
+
+// Fixados pelo clique. Mora no modulo (e nao no painel) porque o painel e
+// reconstruido a cada nota lancada e a escolha do usuario tem que sobreviver.
+const fixados = { series: new Set(), refs: new Set() };
+
+function media(valores) {
+  const uteis = valores.filter((v) => v !== null);
+  return uteis.length === 0 ? null : uteis.reduce((a, b) => a + b, 0) / uteis.length;
+}
+
+// Derivados so de numeros que o C ja devolveu: media simples e ultimo valor.
+function valoresReferencia(serie) {
+  const acumulados = serie.map((p) => p.acumulado).filter((v) => v !== null);
+  return {
+    mediaPeriodos: media(serie.map((p) => p.cr)),
+    mediaCrs: media(acumulados),
+    crAtual: acumulados.at(-1) ?? null,
+  };
+}
 
 // O dominio nao e fixo em 0-10: um CR real vive entre 6 e 9 e a linha ficaria
 // colada no meio da caixa. Fecha em unidades inteiras ao redor dos dados, com
@@ -868,19 +884,6 @@ function chaveLegenda(id) {
   return chave;
 }
 
-function criarLegenda(ids) {
-  const legenda = el('div', { classe: 'grafico-legenda' });
-  for (const id of ids) {
-    legenda.append(
-      el('span', {
-        classe: 'legenda-item',
-        filhos: [chaveLegenda(id), el('span', { texto: SERIES[id].rotulo })],
-      })
-    );
-  }
-  return legenda;
-}
-
 // Tabela com os mesmos numeros do grafico. Existe por dois motivos: e o
 // caminho de leitura sem hover (teclado, leitor de tela, impressao) e e o que
 // libera as cores da serie de terem que carregar valor sozinhas.
@@ -913,31 +916,61 @@ function criarTabelaSerie(serie) {
   });
 }
 
-export function criarGrafico(serie, filtro = 'ambas', { animar = true } = {}) {
-  // `animando` liga o desenho do traco. Fica sob controle de quem chama porque
-  // o painel e reconstruido a cada nota lancada, e reanimar o grafico inteiro
-  // nesse momento chamaria atencao pra coisa errada.
-  const figura = el('figure', {
-    classe: `grafico${animar ? ' animando' : ''}`,
-    attrs: { id: 'grafico-figura' },
+// Botao-ponto: o mesmo componente pras series e pras retas. `previa` e o que
+// o mouse esta apontando agora; `fixados` e o que o clique deixou ligado.
+function criarBotaoItem({ grupo, id, rotulo, classe, valor, marca, aoMudar }) {
+  const botao = el('button', {
+    classe: `item-grafico ${classe}`,
+    attrs: { type: 'button', 'aria-pressed': 'false', 'data-item': `${grupo}:${id}` },
+    filhos: [
+      marca ?? el('span', { classe: 'item-ponto', attrs: { 'aria-hidden': 'true' } }),
+      el('span', { classe: 'item-rotulo', texto: rotulo }),
+      valor === undefined ? null : el('span', { classe: 'item-valor', texto: valor }),
+    ],
   });
-  const ids = VISIVEIS[filtro] ?? VISIVEIS.ambas;
 
-  const valores = ids.flatMap((id) =>
-    serie.map((p) => p[SERIES[id].chave]).filter((v) => v !== null)
-  );
+  botao.addEventListener('pointerenter', (e) => {
+    if (e.pointerType === 'touch') return; // no toque so existe o clique
+    aoMudar({ previa: { grupo, id } });
+  });
+  botao.addEventListener('pointerleave', () => aoMudar({ previa: null }));
+  botao.addEventListener('click', () => {
+    const conjunto = fixados[grupo];
+    if (conjunto.has(id)) conjunto.delete(id);
+    else conjunto.add(id);
+    // ao desfixar, o mouse ainda esta em cima: sem isto a linha continuaria
+    // ali por causa do hover e o clique pareceria nao ter feito nada
+    aoMudar({ previa: null });
+  });
 
-  if (valores.length === 0) {
-    figura.append(
+  return botao;
+}
+
+export function criarCartaoGrafico(serie) {
+  const cartao = el('div', { classe: 'cartao-grafico' });
+  const figura = el('figure', { classe: 'grafico', attrs: { id: 'grafico-figura' } });
+
+  const valoresRef = valoresReferencia(serie);
+  const todos = [
+    ...serie.flatMap((p) => [p.cr, p.acumulado]),
+    ...Object.values(valoresRef),
+  ].filter((v) => v !== null);
+
+  if (todos.length === 0) {
+    cartao.append(
+      el('div', {
+        classe: 'cartao-cabecalho',
+        filhos: [el('h2', { classe: 'bloco-titulo', texto: 'Evolução do CR' })],
+      }),
       el('p', {
         classe: 'grafico-vazio',
         texto: 'Sem CR calculado ainda. Lance uma nota para o gráfico aparecer.',
       })
     );
-    return figura;
+    return cartao;
   }
 
-  const { baixo, alto } = dominioY(valores);
+  const { baixo, alto } = dominioY(todos);
   const periodos = serie.map((p) => p.periodo);
   const pMin = Math.min(...periodos);
   const pMax = Math.max(...periodos);
@@ -948,12 +981,11 @@ export function criarGrafico(serie, filtro = 'ambas', { animar = true } = {}) {
     pMin === pMax ? PAD.esq + PLOT.largura / 2 : PAD.esq + ((p - pMin) / (pMax - pMin)) * PLOT.largura;
   const paraY = (v) => PAD.topo + (1 - (v - baixo) / (alto - baixo)) * PLOT.altura;
 
-  const rotuloSeries = ids.map((id) => SERIES[id].rotulo).join(' e ');
   const plano = svg('svg', {
     class: 'grafico-svg',
     viewBox: `0 0 ${VB.largura} ${VB.altura}`,
     role: 'img',
-    'aria-label': `Evolução do CR por período: ${rotuloSeries}. Valores na tabela abaixo.`,
+    'aria-label': 'Evolução do CR por período. Os valores estão na tabela abaixo.',
   });
 
   // --- grade e eixos: hairline solida, um passo fora da superficie
@@ -979,47 +1011,62 @@ export function criarGrafico(serie, filtro = 'ambas', { animar = true } = {}) {
   }
   plano.append(grade);
 
-  // --- marcas
-  const marcas = svg('g', { class: 'grafico-marcas' });
+  // --- retas de referencia: por baixo das series, ficam como pano de fundo
+  const gruposRef = {};
+  const camadaRefs = svg('g', { class: 'grafico-refs' });
+  for (const [id, { classe }] of Object.entries(REFS)) {
+    const valor = valoresRef[id];
+    if (valor === null) continue;
+    const y = paraY(valor);
+    const reta = svg('line', {
+      x1: PAD.esq,
+      x2: PAD.esq + PLOT.largura,
+      y1: y,
+      y2: y,
+      class: `ref-linha ${classe}`,
+    });
+    gruposRef[id] = reta;
+    camadaRefs.append(reta);
+  }
+  plano.append(camadaRefs);
+
+  // --- series: cada uma e um grupo inteiro (linha + pontos + rotulo)
+  const gruposSerie = {};
   const pontosPorSerie = {};
 
-  for (const id of ids) {
-    const { chave, classe } = SERIES[id];
+  for (const [id, { chave, classe }] of Object.entries(SERIES)) {
+    const grupo = svg('g', { class: `serie-grupo ${classe}` });
     const pontos = serie
       .filter((p) => p[chave] !== null)
       .map((p) => ({ periodo: p.periodo, valor: p[chave], x: paraX(p.periodo), y: paraY(p[chave]) }));
 
     pontosPorSerie[id] = pontos;
+    gruposSerie[id] = grupo;
     if (pontos.length === 0) continue;
 
     if (pontos.length > 1) {
       const d = pontos.map((pt, i) => `${i === 0 ? 'M' : 'L'}${pt.x} ${pt.y}`).join(' ');
-      marcas.append(svg('path', { d, class: `linha ${classe}` }));
+      grupo.append(svg('path', { d, class: `linha ${classe}` }));
     }
-
     for (const pt of pontos) {
-      marcas.append(svg('circle', { cx: pt.x, cy: pt.y, r: 4, class: `ponto ${classe}` }));
+      grupo.append(svg('circle', { cx: pt.x, cy: pt.y, r: 4, class: `ponto ${classe}` }));
     }
+    plano.append(grupo);
   }
 
-  // Rotulo direto na ponta de cada linha. Quando as duas convergem, so o
-  // acumulado fica rotulado -- empurrar os dois pra longe do proprio traco
-  // leria como ruido, e a legenda mais a dica de hover cobrem o outro.
-  const pontas = ids
-    .map((id) => ({ id, ponto: pontosPorSerie[id]?.at(-1) }))
-    .filter((p) => p.ponto);
-
-  const colidem =
-    pontas.length === 2 && Math.abs(pontas[0].ponto.y - pontas[1].ponto.y) < 16;
-  const rotulados = colidem ? pontas.filter((p) => p.id === 'acumulado') : pontas;
-
-  for (const { ponto } of rotulados) {
-    const texto = svg('text', { x: ponto.x + 11, y: ponto.y + 4, class: 'ponta-rotulo' });
-    texto.textContent = paraTexto(ponto.valor, 2);
-    marcas.append(texto);
+  // Rotulo direto na ponta so do acumulado (a serie principal): os dois
+  // rotulos colidiriam sempre que as series convergem, e a dica de hover
+  // cobre o outro valor.
+  const ultimoAcumulado = pontosPorSerie.acumulado.at(-1);
+  if (ultimoAcumulado) {
+    const texto = svg('text', {
+      x: ultimoAcumulado.x + 11,
+      y: ultimoAcumulado.y + 4,
+      class: 'ponta-rotulo',
+    });
+    texto.textContent = paraTexto(ultimoAcumulado.valor, 2);
+    gruposSerie.acumulado.append(texto);
   }
-
-  plano.append(marcas);
 
   // --- camada de hover: cursor vertical + alvo que cobre a area do plot
   const cursor = svg('line', {
@@ -1046,20 +1093,45 @@ export function criarGrafico(serie, filtro = 'ambas', { animar = true } = {}) {
 
   figura.append(plano);
 
-  const dica = el('div', { classe: 'grafico-dica', attrs: { role: 'status' }, });
+  const dica = el('div', { classe: 'grafico-dica', attrs: { role: 'status' } });
   dica.hidden = true;
   figura.append(dica);
 
+  const dicaVazia = el('p', {
+    classe: 'grafico-aviso',
+    texto: 'Escolha o que mostrar: passe o mouse ou clique nos botões.',
+  });
+  figura.append(dicaVazia);
+
+  // --- estado de visibilidade: fixado (clique) OU em previa (mouse em cima)
+  let previa = null;
+
+  const ligado = (grupo, id) =>
+    fixados[grupo].has(id) || (previa?.grupo === grupo && previa.id === id);
+
+  const idsSerieVisiveis = () => Object.keys(SERIES).filter((id) => ligado('series', id));
+
   // O leitor aponta pra um periodo, nunca pra uma linha de 2px: o cursor acha
-  // o x mais proximo e a dica lista TODAS as series naquele ponto.
-  const comValor = serie.filter((p) => ids.some((id) => p[SERIES[id].chave] !== null));
+  // o x mais proximo e a dica lista TODAS as series visiveis naquele ponto.
   let indice = -1;
 
+  function pontosComValor() {
+    const ids = idsSerieVisiveis();
+    return serie.filter((p) => ids.some((id) => p[SERIES[id].chave] !== null));
+  }
+
+  function esconderDica() {
+    indice = -1;
+    cursor.setAttribute('opacity', 0);
+    dica.hidden = true;
+  }
+
   function mostrar(novo) {
-    if (novo < 0 || novo >= comValor.length) return;
+    const lista = pontosComValor();
+    if (novo < 0 || novo >= lista.length) return;
     indice = novo;
 
-    const ponto = comValor[indice];
+    const ponto = lista[indice];
     const x = paraX(ponto.periodo);
 
     cursor.setAttribute('x1', x);
@@ -1068,7 +1140,7 @@ export function criarGrafico(serie, filtro = 'ambas', { animar = true } = {}) {
 
     dica.replaceChildren(
       el('p', { classe: 'dica-titulo', texto: `Período ${ponto.periodo}` }),
-      ...ids
+      ...idsSerieVisiveis()
         .filter((id) => ponto[SERIES[id].chave] !== null)
         .map((id) =>
           el('p', {
@@ -1090,76 +1162,116 @@ export function criarGrafico(serie, filtro = 'ambas', { animar = true } = {}) {
     dica.classList.toggle('a-esquerda', x > VB.largura * 0.72);
   }
 
-  function esconder() {
-    indice = -1;
-    cursor.setAttribute('opacity', 0);
-    dica.hidden = true;
-  }
-
-  function maisProximo(clientX) {
+  function maisProximo(lista, clientX) {
     const caixa = plano.getBoundingClientRect();
     if (caixa.width === 0) return 0;
 
     const xVb = ((clientX - caixa.left) / caixa.width) * VB.largura;
     let melhor = 0;
-    for (let i = 1; i < comValor.length; i++) {
-      const atual = Math.abs(paraX(comValor[i].periodo) - xVb);
-      if (atual < Math.abs(paraX(comValor[melhor].periodo) - xVb)) melhor = i;
+    for (let i = 1; i < lista.length; i++) {
+      const atual = Math.abs(paraX(lista[i].periodo) - xVb);
+      if (atual < Math.abs(paraX(lista[melhor].periodo) - xVb)) melhor = i;
     }
     return melhor;
   }
 
-  if (comValor.length > 0) {
-    alvo.addEventListener('pointermove', (e) => mostrar(maisProximo(e.clientX)));
-    alvo.addEventListener('pointerleave', esconder);
-    alvo.addEventListener('focus', () => mostrar(indice === -1 ? comValor.length - 1 : indice));
-    alvo.addEventListener('blur', esconder);
-    alvo.addEventListener('keydown', (e) => {
-      // mesmos detalhes no teclado que no mouse
-      if (e.key === 'ArrowRight') { e.preventDefault(); mostrar(indice + 1); }
-      if (e.key === 'ArrowLeft') { e.preventDefault(); mostrar(indice - 1); }
-      if (e.key === 'Escape') esconder();
-    });
+  alvo.addEventListener('pointermove', (e) => {
+    const lista = pontosComValor();
+    if (lista.length > 0) mostrar(maisProximo(lista, e.clientX));
+  });
+  alvo.addEventListener('pointerleave', esconderDica);
+  alvo.addEventListener('focus', () => {
+    const lista = pontosComValor();
+    if (lista.length > 0) mostrar(indice === -1 ? lista.length - 1 : indice);
+  });
+  alvo.addEventListener('blur', esconderDica);
+  alvo.addEventListener('keydown', (e) => {
+    // mesmos detalhes no teclado que no mouse
+    if (e.key === 'ArrowRight') { e.preventDefault(); mostrar(indice + 1); }
+    if (e.key === 'ArrowLeft') { e.preventDefault(); mostrar(indice - 1); }
+    if (e.key === 'Escape') esconderDica();
+  });
+
+  // --- botoes
+  const botoes = [];
+
+  function atualizar(mudanca) {
+    if (mudanca && 'previa' in mudanca) previa = mudanca.previa;
+
+    for (const [id, grupo] of Object.entries(gruposSerie)) {
+      grupo.classList.toggle('visivel', ligado('series', id));
+    }
+    for (const [id, reta] of Object.entries(gruposRef)) {
+      reta.classList.toggle('visivel', ligado('refs', id));
+    }
+    for (const botao of botoes) {
+      const [grupo, id] = botao.dataset.item.split(':');
+      botao.classList.toggle('fixado', fixados[grupo].has(id));
+      botao.classList.toggle('previa', ligado(grupo, id) && !fixados[grupo].has(id));
+      botao.setAttribute('aria-pressed', String(fixados[grupo].has(id)));
+    }
+
+    const algo =
+      idsSerieVisiveis().length > 0 ||
+      Object.keys(REFS).some((id) => ligado('refs', id));
+    dicaVazia.hidden = algo;
+
+    // a dica depende de quais series estao ligadas: se mudaram, refaz ou some
+    if (indice !== -1) {
+      const lista = pontosComValor();
+      if (lista.length === 0) esconderDica();
+      else mostrar(Math.min(indice, lista.length - 1));
+    }
   }
 
-  figura.append(
-    el('figcaption', {
-      classe: 'grafico-rodape',
-      filhos: [criarLegenda(ids), criarTabelaSerie(serie)],
-    })
+  const criar = (args) => {
+    const botao = criarBotaoItem({ ...args, aoMudar: atualizar });
+    botoes.push(botao);
+    return botao;
+  };
+
+  // series: discretas, no cabecalho, com a chave de linha como marca
+  const seletorSeries = el('div', {
+    classe: 'seletor-series',
+    attrs: { role: 'group', 'aria-label': 'Séries do gráfico' },
+    filhos: Object.entries(SERIES).map(([id, s]) =>
+      criar({ grupo: 'series', id, rotulo: s.rotulo, classe: `item-serie ${s.classe}`, marca: chaveLegenda(id) })
+    ),
+  });
+
+  // referencias: coluna a esquerda do grafico, uma cor por numero
+  const colunaRefs = el('div', {
+    classe: 'grafico-refs-coluna',
+    attrs: { role: 'group', 'aria-label': 'Retas de referência' },
+    filhos: Object.entries(REFS)
+      .filter(([id]) => valoresRef[id] !== null)
+      .map(([id, r]) =>
+        criar({
+          grupo: 'refs',
+          id,
+          rotulo: r.rotulo,
+          classe: `item-ref ${r.classe}`,
+          valor: fmt(valoresRef[id]),
+        })
+      ),
+  });
+
+  cartao.append(
+    el('div', {
+      classe: 'cartao-cabecalho',
+      filhos: [el('h2', { classe: 'bloco-titulo', texto: 'Evolução do CR' }), seletorSeries],
+    }),
+    el('div', { classe: 'grafico-corpo', filhos: [colunaRefs, figura] }),
+    el('div', { classe: 'grafico-rodape', filhos: [criarTabelaSerie(serie)] })
   );
 
-  return figura;
+  atualizar();
+  return cartao;
 }
 
 // ---------------------------------------------------------------
 // PAINEL DE ESTATISTICAS
 // ---------------------------------------------------------------
-
-function criarFiltroSerie(filtro, aoTrocar) {
-  const caixa = el('div', {
-    classe: 'filtro-serie',
-    attrs: { role: 'radiogroup', 'aria-label': 'Séries do gráfico' },
-  });
-
-  for (const opcao of FILTROS_SERIE) {
-    const marcado = opcao.id === filtro;
-    const botao = el('button', {
-      classe: `botao-filtro${marcado ? ' ativo' : ''}`,
-      texto: opcao.rotulo,
-      attrs: {
-        type: 'button',
-        role: 'radio',
-        'aria-checked': String(marcado),
-        'data-foco': `filtro:${opcao.id}`,
-      },
-    });
-    botao.addEventListener('click', () => aoTrocar(opcao.id));
-    caixa.append(botao);
-  }
-
-  return caixa;
-}
 
 function criarTile(rotulo, valor, extra) {
   return el('div', {
@@ -1253,27 +1365,13 @@ function linhaRankingPeriodo(ponto) {
   });
 }
 
-export function criarPainelEstatisticas(
-  stats,
-  { filtro = 'ambas', aoTrocarFiltro, animar = true } = {}
-) {
+export function criarPainelEstatisticas(stats) {
   const painel = el('section', {
     classe: 'painel-stats',
     attrs: { 'aria-label': 'Estatísticas do boletim' },
   });
 
-  const cartaoGrafico = el('div', { classe: 'cartao-grafico' });
-  cartaoGrafico.append(
-    el('div', {
-      classe: 'cartao-cabecalho',
-      filhos: [
-        el('h2', { classe: 'bloco-titulo', texto: 'Evolução do CR' }),
-        criarFiltroSerie(filtro, aoTrocarFiltro),
-      ],
-    })
-  );
-  cartaoGrafico.append(criarGrafico(stats.serie, filtro, { animar }));
-  painel.append(cartaoGrafico);
+  painel.append(criarCartaoGrafico(stats.serie));
 
   painel.append(criarResumo(stats));
 
