@@ -79,16 +79,31 @@ Matéria com status `FINAL` e média `>= 5` é **aprovada**, abaixo disso **repr
   - **Leitura:** uma linha fixa sob o título mostra os valores. Parada, ela diz "Passe o mouse ou toque no gráfico". Ativa, mostra por exemplo "Período 3 · CR acumulado 8,16 · Notas do período 8,18". A linha tem altura reservada, então o cartão não muda de tamanho.
   - **Mouse:** passar o mouse em qualquer ponto do gráfico seleciona o período mais próximo na horizontal. Aparecem uma linha vertical fina, os pontos ampliados e o valor ao lado de cada ponto. A série mais próxima do cursor fica em destaque e a outra esmaece. Apontar uma série na legenda tem o mesmo efeito.
   - **Fixar:** clicar fixa o período, e a leitura mostra a marca "fixado". Clicar de novo no mesmo período, clicar fora do gráfico ou apertar Esc solta. O período fixado continua fixado depois de salvar uma nota.
+  - **Eixo Y ajustado aos dados:** vai do menor ao maior valor das séries ligadas e das referências, com folga de 0,25, arredondado para meio ponto, com altura mínima de 1,0 e sempre entre 0 e 10. Ligar ou desligar uma série pode reajustar o eixo.
+  - **Tela estreita** (abaixo de 600px): o gráfico fica mais alto, em proporção 4:3, e os números dos eixos mantêm pelo menos 11px.
   - **Referências no eixo Y:** *Média dos períodos* (média simples dos CRs de cada período), *Média dos CRs* (média simples dos CRs acumulados) e *CR atual* (último CR acumulado) viram pílulas coloridas com o valor.
     - Valores iguais (com 2 casas) se juntam numa pílula só, com ponto de várias cores.
     - Valores próximos são afastados, e uma marca curta no eixo indica a altura exata.
-    - Apontar, focar ou tocar uma pílula desenha uma guia tracejada na altura do valor e mostra o significado na leitura.
+    - Apontar uma pílula, ou focá-la pelo teclado, desenha uma guia tracejada na altura do valor e mostra o significado na leitura.
+    - Clicar ou tocar uma pílula a **seleciona**: a guia e o significado ficam visíveis. Clicar de novo na mesma pílula desmarca, clicar em outra troca, e Esc, clicar num período ou clicar fora do cartão também desmarcam. O estado sai em `aria-pressed`.
   - **Teclado:** o gráfico recebe foco com Tab. ←/→ trocam de período, Enter fixa e Esc solta. A leitura é anunciada por leitores de tela (`aria-live`).
   - **Toque:** tocar seleciona e fixa o período mais próximo. Tocar uma pílula mostra o significado. Nenhuma informação depende só de hover.
   - **Tabela:** "Ver como tabela" mostra os mesmos números em formato de tabela.
-  - **Persistência:** séries desligadas e período fixado permanecem ao lançar notas, e voltam ao padrão ao recarregar ou sair da conta.
+  - **Persistência:** séries desligadas, período fixado e pílula selecionada permanecem ao lançar notas, e voltam ao padrão ao recarregar ou sair da conta.
+  - **Fumaça:** clicar ou tocar no fundo do cartão (cabeçalho, plano ou margem) solta um sopro de fumaça macio que se espalha, sobe e some. Clicar num período também o fixa. Botões, pílulas e a tabela não soltam fumaça.
 - Resumo: matérias, concluídas, aprovadas sem PF, pendentes e variação do CR acumulado entre os dois últimos períodos.
 - Rankings: 5 melhores médias de matérias e 5 melhores períodos.
+
+**Tema claro e escuro**
+- Segue o tema do sistema (`prefers-color-scheme`) até o usuário escolher.
+- O botão com sol/lua ao lado de "sair" alterna o tema. A escolha fica salva no navegador (`localStorage`) e vale nas próximas visitas.
+- O tema é aplicado por um script curto no `<head>`, antes de a página pintar, então quem usa o escuro não vê um clarão branco ao carregar.
+- Todo texto atende ao contraste WCAG AA (4,5:1) nos dois temas. Para isso, alguns tons do tema claro ficaram um pouco mais escuros que antes (`--ink-faint`, `--ink-muted`, `--accent-deep`, `--danger`, `--aviso`).
+
+**Logo**
+- A arte do logo é o arquivo [public/calculadoracr-logo.png](public/calculadoracr-logo.png), usado como `<img alt="calculadoraCR">` dentro do `<h1>`, no topo do app e na tela de login.
+- Altura fluida: cerca de 56px no desktop e 36px no celular (`clamp()`).
+- O contorno escuro da própria arte funciona nos dois temas, então o logo não muda com o tema.
 
 **Outras**
 - Login, cadastro e logout com email e senha. Cada usuário só acessa as próprias matérias.
@@ -126,41 +141,22 @@ cd calculadora-cr
 npm install
 ```
 
-### 2. Criar a tabela no Supabase
+### 2. Criar o banco
 
-No painel do seu projeto Supabase, abra o **SQL Editor** e rode:
+O schema completo está em [supabase/schema.sql](supabase/schema.sql): a tabela `materias`, a chave única `(user_id, nome, periodo)`, as regras de validação (as mesmas de `src/validacao.js`) e as políticas de RLS que fazem cada usuário ver e alterar só as próprias matérias.
 
-```sql
-create table public.materias (
-  id uuid primary key default gen_random_uuid(),
-  user_id uuid not null references auth.users(id) on delete cascade,
-  nome text not null,
-  periodo int not null,
-  peso int not null default 1,
-  p1 numeric(4,2),
-  p2 numeric(4,2),
-  pf numeric(4,2),
-  media_ajustada numeric(4,2) check (media_ajustada is null or (media_ajustada between 0 and 10)),
-  unique (user_id, nome, periodo)
-);
+1. Crie um projeto em [supabase.com](https://supabase.com) (o plano gratuito basta).
+2. No painel do projeto, abra **SQL Editor** no menu lateral e clique em **New query**.
+3. Cole todo o conteúdo de `supabase/schema.sql` e clique em **Run**.
+4. Confira em **Table Editor** se a tabela `materias` apareceu, com o selo de RLS ativo.
 
-alter table public.materias enable row level security;
+O script pode ser rodado de novo sem erro: a tabela só é criada se ainda não existir e as políticas são recriadas. Ele não apaga dados. Se a tabela já existir com outra estrutura, ela **não** é alterada.
 
-create policy "usuário vê só as próprias matérias"
-  on public.materias for select using (auth.uid() = user_id);
-create policy "usuário insere só para si"
-  on public.materias for insert with check (auth.uid() = user_id);
-create policy "usuário atualiza só as próprias"
-  on public.materias for update using (auth.uid() = user_id);
-create policy "usuário deleta só as próprias"
-  on public.materias for delete using (auth.uid() = user_id);
-```
-
-O repositório não tem um arquivo de schema. Este SQL foi montado a partir das colunas que o código usa (`id, nome, peso, p1, p2, pf, periodo, media_ajustada, user_id`) e da chave única `(user_id, nome, periodo)`.
+O login por email e senha já vem ligado no Supabase (**Authentication → Sign In / Providers → Email**). Se a confirmação de email estiver ativa, cada conta nova precisa confirmar o email antes de entrar.
 
 ### 3. Configurar as variáveis de ambiente
 
-Copie o modelo e preencha com os dados do seu projeto (**Project Settings → API** no Supabase):
+Copie o modelo:
 
 ```bash
 # Linux/macOS/Git Bash
@@ -170,14 +166,17 @@ cp env.example .env
 copy env.example .env
 ```
 
-Conteúdo do `.env`:
+Preencha o `.env` com os dados do seu projeto, que ficam no painel do Supabase:
+
+- **`VITE_SUPABASE_URL`**: a **Project URL**, em **Project Settings → Data API** (ou pelo botão **Connect** no topo do painel). Tem o formato `https://SEU_PROJETO.supabase.co`.
+- **`VITE_SUPABASE_ANON_KEY`**: a chave **anon public**, em **Project Settings → API Keys**. Em projetos novos ela pode aparecer como **publishable key** (`sb_publishable_...`), que serve no mesmo lugar.
 
 ```env
 VITE_SUPABASE_URL=https://SEU_PROJETO.supabase.co
 VITE_SUPABASE_ANON_KEY=SUA_CHAVE_ANON_AQUI
 ```
 
-Use a chave **anon (public)**, nunca a `service_role`. O `.env` está no `.gitignore` e não deve ser commitado.
+Use a chave **anon/publishable**, nunca a `service_role`/secret: ela ignora o RLS e iria parar no código do navegador. A anon pode ficar no front-end porque quem protege os dados são as políticas de RLS do passo 2. O `.env` está no `.gitignore` e não deve ser commitado.
 
 ### 4. Iniciar
 
@@ -245,11 +244,15 @@ calculadora-cr/
 ├── calculadora_cr.js      "glue code" gerado pelo Emscripten (não editar à mão)
 ├── calculadora_cr.wasm    módulo C compilado
 ├── index.html             esqueleto da página (tela de login e app)
+├── public/
+│   └── calculadoracr-logo.png  arte do logo, PNG 1600×279 transparente (servida como /calculadoracr-logo.png)
 ├── main.js                ponto de entrada: liga eventos, autenticação e store à interface
 ├── styles.css             todo o CSS
 ├── vite.config.js         configuração do Vite (trata o .wasm como arquivo estático)
 ├── package.json           dependências e scripts (dev, build, preview)
 ├── env.example            modelo do arquivo .env
+├── supabase/
+│   └── schema.sql         tabela materias, chave única e políticas de RLS (rodar no SQL Editor)
 ├── src/
 │   ├── wasm.js            ponte JS ↔ wasm (aloca e libera memória, chama calcularTudo)
 │   ├── formato.js         conversão JS ↔ texto do C, formatação numérica, regras de PF e aprovação
@@ -259,11 +262,13 @@ calculadora-cr/
 │   ├── store.js           estado em memória, chamadas ao wasm, ordenação e estatísticas
 │   ├── render.js          construção do DOM (sem rede e sem estado de negócio)
 │   ├── grafico.js         gráfico de evolução do CR: SVG, leitura, pílulas de referência e interação
+│   ├── tema.js            tema claro/escuro: botão, troca animada, escolha salva e sistema
 │   └── motion/
 │       ├── index.js       preferências de movimento, laço de quadros e registro do que já animou
 │       ├── revelar.js     revelação única ao rolar e gatilho "quando visível"
 │       ├── contar.js      contagem e interpolação dos números dos KPIs
-│       ├── ponteiro.js    ímã, tilt e realce que seguem o mouse (por delegação)
+│       ├── ponteiro.js    ímã, tilt, realce e o aperto com mola do anel e do logo (por delegação)
+│       ├── fumaca.js      sopro de fumaça em canvas no clique do cartão do gráfico
 │       └── fixo.js        detecção do cabeçalho de período preso no topo
 ├── dist/                  build de produção (gerado, fora do git)
 └── node_modules/          dependências instaladas (fora do git)
@@ -300,16 +305,25 @@ O movimento existe para deixar claras as mudanças de estado (matéria nova, mat
   - um número que mudou depois de salvar **vai do valor anterior para o novo**, sem recomeçar do zero;
   - ao sair da conta, o registro é zerado.
 
-**Tokens** (em `:root` de [styles.css](styles.css)): durações `--dur-fast` (140ms), `--dur-base` (260ms) e `--dur-slow` (460ms); curvas `--ease-out` (entradas), `--ease-in-out` (saídas) e `--ease-press` (leve overshoot, só na soltura de um toque).
+**Temas** (em [styles.css](styles.css)): toda cor vem de tokens no `:root` (tema claro) e em `:root[data-tema="escuro"]`. Nenhum componente tem cor própria fora deles. A troca pelo botão usa `document.startViewTransition`: um círculo nasce no botão e cresce até cobrir a tela (460ms). Sem View Transitions, ou com movimento reduzido, a troca é instantânea com um esmaecimento de cores de 150ms.
+
+**Tokens de movimento** (em `:root` de [styles.css](styles.css)): durações `--dur-fast` (140ms), `--dur-base` (260ms) e `--dur-slow` (460ms); curvas `--ease-out` (entradas), `--ease-in-out` (saídas) e `--ease-press` (leve overshoot, só na soltura de um toque).
 
 **Efeitos com o mouse** ([src/motion/ponteiro.js](src/motion/ponteiro.js); só com mouse e sem movimento reduzido)
 
 | Efeito | Onde | Como |
 | --- | --- | --- |
 | Ímã (até 6px, volta suave) | só o botão "Adicionar matéria" | propriedade `translate`, que não interfere no aperto do clique |
-| Tilt 3D (até 9°, perspectiva 800px, sobe para 102%) | os 5 KPIs e o anel de CR | `transform` escrito no laço de quadros, volta suave ao sair |
+| Tilt 3D (até 12°, perspectiva 800px, sobe para 102%) | os 5 KPIs | `transform` escrito no laço de quadros, volta suave ao sair |
+| Tilt de brinquedo (até 18°, sobe para 108%) | o anel de CR | mesma técnica, com volta por mola: passa um pouco do repouso e assenta |
+| Tilt do logo (até 12°, sobe para 106%) | o logo do topo | mesma técnica, com volta por mola |
 | Realce que segue o cursor | cartão do gráfico, KPIs e anel (nos KPIs e no anel ele faz o papel de brilho do tilt) | `::before` com gradiente radial, posição em `--mx`/`--my`, só a opacidade transiciona |
 | Hover | linhas das tabelas (fundo), itens dos rankings (2px para a direita), selos e links (cor) | CSS |
+
+**Aperto** (mouse e toque; [src/motion/ponteiro.js](src/motion/ponteiro.js))
+- Anel de CR: ao pressionar, amassa para 92% e volta com uma mola amortecida (duas pequenas sobras, até 700ms). O brilho do arco pulsa uma vez e o número treme 1–2px. O arco não é preenchido de novo nem o número é recontado.
+- Logo: o mesmo, mais discreto (95%).
+- No toque, um toque rápido já mostra o amasso inteiro.
 
 Tabelas, linhas, gráfico e rankings nunca recebem tilt nem ímã. Os listeners ficam em elementos que não são recriados: delegação no `#app` para tilt, realce e toda a interação do gráfico, e um listener direto no botão do ímã, que é fixo no `index.html`. Se o usuário ligar "reduzir movimento" ou passar a usar toque, os efeitos são desligados na hora, com listeners removidos e estilos limpos.
 
@@ -320,7 +334,7 @@ Tabelas, linhas, gráfico e rankings nunca recebem tilt nem ímã. Os listeners 
   - A linha vertical do período ativo desliza suavemente de um período ao outro.
   - Os pontos ativos crescem.
   - A troca de texto da leitura faz um fade de 140ms.
-  - O clique deixa uma onda suave (380ms), recortada ao plano.
+  - O clique no cartão solta um sopro de fumaça ([src/motion/fumaca.js](src/motion/fumaca.js)): 18 a 28 manchas macias (gradiente radial pré-desenhado, sem `filter: blur` por quadro) que se afastam desacelerando, sobem um pouco, balançam de lado, crescem 1,5–2,5× e somem em 1,2–1,6s. Cliques seguidos se acumulam, até 120 partículas. É um único `<canvas>` por trás das linhas e textos, recortado nos cantos do cartão, com `devicePixelRatio` limitado a 2. Ele é movido para o cartão novo a cada nota salva (nunca duplicado) e acompanha o tamanho por ResizeObserver. Sem fumaça no ar, o canvas fica limpo e nenhum quadro é desenhado. As cores vêm do tema: teal fraco no claro, névoa teal/branca no escuro.
 - **Contagem dos KPIs** ([src/motion/contar.js](src/motion/contar.js)): os números sobem a partir do zero uma vez (700ms) quando aparecem. Depois de salvar uma nota, só os que mudaram vão do valor anterior ao novo. O formato é o do painel: vírgula decimal e sinal na variação do CR.
 - **Cabeçalho do período fixo** ([src/motion/fixo.js](src/motion/fixo.js)): ao rolar, o cabeçalho de cada período gruda no topo. Enquanto está preso, ganha fundo translúcido com desfoque e uma sombra suave. Um sentinela de 1px observado por IntersectionObserver decide quando, sem nenhum listener de scroll lendo layout.
 
@@ -333,7 +347,9 @@ Tabelas, linhas, gráfico e rankings nunca recebem tilt nem ímã. Os listeners 
 **Movimento reduzido** (`prefers-reduced-motion: reduce`)
 - Sem ímã, tilt, realce e deslocamento de hover.
 - A revelação vira um fade de no máximo 150ms, sem subir e sem escalonamento.
-- No gráfico, as linhas entram com fade de 150ms em vez de se revelar. A linha vertical pula direto para o período, sem deslizar. O clique dá um tom breve no fundo em vez da onda.
+- No gráfico, as linhas entram com fade de 150ms em vez de se revelar. A linha vertical pula direto para o período, sem deslizar. O clique dá um tom suave de 300ms no cartão em vez da fumaça.
+- Anel: o aperto vira só um pulso do brilho, sem amassar. Logo: parado.
+- Troca de tema: instantânea, com esmaecimento de 150ms.
 - Os KPIs e o CR geral mostram o valor final direto, sem contagem.
 - Nada se desloca, escala ou gira. O conteúdo continua todo visível e funcional.
 - O esqueleto de carregamento e o spinner ficam parados.
@@ -343,7 +359,8 @@ Tabelas, linhas, gráfico e rankings nunca recebem tilt nem ímã. Os listeners 
 - Sem ímã, tilt e realce.
 - Botões, links de visão e "Ver como tabela" encolhem levemente (97%) ao serem pressionados.
 - Revelação, contagem, entrada do gráfico e cabeçalho fixo continuam iguais.
-- No gráfico, tocar seleciona e fixa o período, e tocar uma pílula mostra o significado.
+- No gráfico, tocar seleciona e fixa o período, e tocar uma pílula a seleciona. A fumaça é a mesma do mouse.
+- Tocar o anel ou o logo faz o aperto com mola.
 
 **Dependências:** nenhuma dependência nova foi adicionada para as animações.
 
@@ -351,7 +368,7 @@ Tabelas, linhas, gráfico e rankings nunca recebem tilt nem ímã. Os listeners 
 
 **Tela em branco ou erro `supabaseUrl is required` no console.** O `.env` não existe ou está sem valores. Crie-o a partir do `env.example` e **reinicie** o `npm run dev` (o Vite só lê o `.env` ao iniciar).
 
-**`Erro ao listar materias` ou `relation "public.materias" does not exist`.** A tabela não foi criada. Rode o SQL do passo 2 no Supabase.
+**`Erro ao listar materias` ou `relation "public.materias" does not exist`.** A tabela não foi criada. Rode [supabase/schema.sql](supabase/schema.sql) no SQL Editor do Supabase (passo 2 da instalação).
 
 **Criei a conta, mas não consigo entrar.** O Supabase provavelmente exige confirmação por email. Confirme pelo link recebido ou desative a confirmação em Authentication, nas configurações do projeto.
 
