@@ -53,9 +53,15 @@ O `.env` precisa de `VITE_SUPABASE_URL` e `VITE_SUPABASE_ANON_KEY` (modelo em `e
 - **Estado de tela** (ordenação, itens fixados no gráfico, linha em edição) não vai para o banco e não sobrevive ao recarregamento.
 - **Listas reconciliadas por id** em `main.js` (cache de linhas), para não reanimar a tela inteira a cada nota lançada.
 - **Acessibilidade**: manter `aria-*`, foco visível e `prefers-reduced-motion`.
-- **Movimento**: preferências e estado de animação vêm de `src/motion/index.js` (`reduzMovimento`, `efeitosDePonteiro`, `primeiraVez`, `trocarValor`). Efeito único toca uma vez por sessão, e valor que muda interpola do anterior, sem recomeçar do zero, porque o painel é recriado a cada render. Anime só `transform` e `opacity` (mais `stroke-dashoffset` no gráfico). Nada acima de 500ms, exceto o desenho do gráfico e o anel (até 900ms), e a contagem inicial dos KPIs (700ms).
+- **Movimento**: preferências e estado de animação vêm de `src/motion/index.js` (`reduzMovimento`, `efeitosDePonteiro`, `primeiraVez`, `trocarValor`). Efeito único toca uma vez por sessão, e valor que muda interpola do anterior, sem recomeçar do zero, porque o painel é recriado a cada render. Anime só `transform` e `opacity` (mais `stroke-dashoffset` no gráfico). Nada acima de 500ms, exceto o desenho do gráfico e o anel (até 900ms), a contagem inicial dos KPIs (700ms), a mola do aperto do anel (até 700ms) e a fumaça do gráfico (1,2–1,6s, desenhada em canvas, fora da regra de transform/opacity).
   - `render.js` só declara o que pode animar, com atributos (`data-tilt`, `data-realce`, `data-contar`) e o sentinela `.sentinela-fixo`. Quem decide e executa é `src/motion/`, chamado por `main.js` depois de inserir os nós.
   - Listeners de ponteiro só em elementos estáveis: delegação no `#app`, ou elementos fixos do `index.html`. Nunca em nós que o `render.js` ou o `grafico.js` recriam.
   - O gráfico (`src/grafico.js`) guarda o estado de interação (período fixado, séries desligadas) no módulo, e o DOM é só reflexo dele (`pintar`). Ao recriar o cartão, o estado é reaplicado e nada é animado de novo.
   - Tilt e ímã nunca no mesmo elemento. Tabelas, linhas, gráfico e rankings não recebem nenhum dos dois.
-- **CSS** em um único `styles.css`, com variáveis na `:root` (paleta teal: `--accent`, `--accent-deep`).
+  - Estado visual que precisa sobreviver ao re-render e não é DOM (a fumaça em canvas, `src/motion/fumaca.js`) vive num único nó do módulo, que é **movido** para o cartão novo, nunca recriado.
+- **CSS** em um único `styles.css`.
+- **Temas (tokens)**: toda cor vem de custom properties. Os valores claros ficam em `:root` e os escuros em `:root[data-tema="escuro"]`. Regras:
+  - Nunca escreva hex/rgb num componente. Se precisar de uma cor nova, crie o token **nos dois blocos** (claro e escuro) e use `var(--token)`. Sombras usam `rgb(var(--sombra) / alfa)`.
+  - Token usado como texto tem que dar ≥ 4,5:1 contra os fundos onde aparece (`--bg`, `--bg-subtle`, `--bg-elevated`, e o `-wash` correspondente), nos dois temas. `--accent` é decorativo (linhas, preenchimentos); texto em teal usa `--accent-deep`.
+  - Cores lidas pelo JS (fumaça: `--fumaca`, `--fumaca-2`; barra do navegador: `--cor-navegador`) são lidas na hora do uso, para a troca de tema valer sem recarregar.
+  - O tema inicial é aplicado pelo script inline do `<head>` do `index.html` (antes do CSS pintar). `src/tema.js` cuida do botão, da troca animada e do `localStorage` (sempre com try/catch).

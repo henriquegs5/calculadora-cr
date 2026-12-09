@@ -24,6 +24,7 @@ import { animarContadores } from './src/motion/contar.js';
 import { observarCabecalhosFixos } from './src/motion/fixo.js';
 import { iniciarPonteiro } from './src/motion/ponteiro.js';
 import { iniciarGrafico, animarEntradaGrafico, zerarGrafico } from './src/grafico.js';
+import { iniciarTema } from './src/tema.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -558,6 +559,10 @@ iniciarPonteiro({
 // Interacao do grafico (hover, fixar periodo, teclado, toque): tambem por
 // delegacao no #app, porque o cartao e recriado a cada nota salva.
 iniciarGrafico($('app'));
+
+// Tema claro/escuro: o inicial ja veio do script inline do index.html; aqui
+// so o botao, a troca animada e o acompanhamento do sistema.
+iniciarTema($('btnTema'));
 
 store.inscrever(renderizar);
 renderizar(); // marca a visao ativa na navegacao antes do primeiro carregamento

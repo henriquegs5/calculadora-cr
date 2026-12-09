@@ -11,22 +11,48 @@
   inherits: false;
 }
 
+/* ===============================================================
+   TEMAS
+   Todo valor de cor da interface vem destes tokens. O tema claro e o
+   padrao; [data-tema="escuro"] (posto no <html> por um script inline do
+   index.html, antes de pintar) troca a paleta inteira. Nenhum componente
+   tem cor propria fora daqui: isso e o que garante que o escuro cubra tudo.
+   Contraste conferido (WCAG AA, 4,5:1) pra todo token usado como texto,
+   nos dois temas.
+   =============================================================== */
 :root {
   --bg: #ffffff;
   --bg-subtle: #f5fbfb;
   --bg-elevated: #ffffff;
   --ink: #0e1417;
-  --ink-muted: #62727a;
-  --ink-faint: #97a5ab;
+  --ink-muted: #56666d;
+  --ink-faint: #66767d;
   --line: #e5eded;
   --line-strong: #d2e0e0;
   --accent: #10c9ca;
-  --accent-deep: #0a8f90;
+  --accent-deep: #067374;      /* teal usado como TEXTO: escuro o bastante pra AA */
   --accent-wash: #e8fafa;
-  --danger: #dd4f36;
+  --danger: #c0392b;
   --danger-wash: #fdeee9;
-  --aviso: #b8720c;
+  --aviso: #8f5606;
   --aviso-wash: #fdf3e3;
+  --neutro-wash: #eef3f4;
+
+  --primario-ink: #032e2e;
+  --primario-ink-hover: #ffffff;
+  --sombra: 14 20 23;          /* rgb da sombra, usado com / alfa */
+  --sombra-accent: 10 143 144;
+  --toast-bg: #0e1417;
+  --toast-ink: #ffffff;
+  --esqueleto-brilho: #e6f0f0;
+  --cabecalho-fixado: rgb(245 251 251 / 0.86);
+  --realce: rgb(16 201 202 / 0.11);
+  --cor-navegador: #ffffff;
+
+  /* fumaca do grafico (motion/fumaca.js le estas duas) */
+  --fumaca: rgb(16 201 202);
+  --fumaca-2: rgb(10 143 144);
+
 
   --font-display: 'Space Grotesk', system-ui, sans-serif;
   --font-body: 'Inter', system-ui, sans-serif;
@@ -55,6 +81,68 @@
   --ref-media-periodos: #b8720c;
   --ref-media-crs: #4a6fa5;
   --ref-cr-atual: #0a8f90;
+}
+
+/* Escuro: fundo quase preto neutro, superficies elevadas um passo mais
+   claras, bordas suaves e o mesmo teal, clareado pra contraste. */
+:root[data-tema="escuro"] {
+  --bg: #0b0f11;
+  --bg-subtle: #11171a;
+  --bg-elevated: #161e21;
+  --ink: #e4ecee;
+  --ink-muted: #a3b2b7;
+  --ink-faint: #84959b;
+  --line: #222c30;
+  --line-strong: #2f3b3f;
+  --accent: #19cfd0;
+  --accent-deep: #4fdede;
+  --accent-wash: #0f2b2c;
+  --danger: #ff8a73;
+  --danger-wash: #3a1c17;
+  --aviso: #f0b05a;
+  --aviso-wash: #33250f;
+  --neutro-wash: #1f292c;
+
+  --primario-ink: #032e2e;
+  --primario-ink-hover: #032e2e;
+  --sombra: 0 0 0;
+  --sombra-accent: 25 207 208;
+  --toast-bg: #e4ecee;
+  --toast-ink: #0b0f11;
+  --esqueleto-brilho: #1a2326;
+  --cabecalho-fixado: rgb(17 23 26 / 0.86);
+  --realce: rgb(25 207 208 / 0.09);
+  --cor-navegador: #0b0f11;
+
+  --fumaca: rgb(150 236 236);
+  --fumaca-2: rgb(236 248 248);
+
+
+  --ref-media-periodos: #e0a64a;
+  --ref-media-crs: #8aaee6;
+  --ref-cr-atual: #4fdede;
+}
+
+/* Troca de tema sem View Transitions (ou com movimento reduzido): as cores
+   esmaecem 150ms. So durante a troca, pra nao pesar o resto do tempo. */
+.tema-trocando,
+.tema-trocando *,
+.tema-trocando *::before,
+.tema-trocando *::after {
+  transition:
+    background-color 150ms linear,
+    color 150ms linear,
+    border-color 150ms linear,
+    fill 150ms linear,
+    stroke 150ms linear !important;
+}
+
+/* Com View Transitions, o circulo e animado pelo JS (tema.js); o par
+   antigo/novo nao faz o esmaecimento padrao por baixo. */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
 }
 
 *, *::before, *::after { box-sizing: border-box; }
@@ -170,22 +258,65 @@ input { font: inherit; }
   padding: 38px 34px;
   width: 100%;
   max-width: 372px;
-  box-shadow: 0 1px 2px rgba(14, 20, 23, 0.04), 0 12px 32px -12px rgba(14, 20, 23, 0.1);
+  box-shadow: 0 1px 2px rgb(var(--sombra) / 0.04), 0 12px 32px -12px rgb(var(--sombra) / 0.1);
   animation: surgir-escala var(--dur-lento) var(--ease-out) both;
 }
 
-/* a marca tem o mesmo desenho no login e no app: mesmo produto, mesma cara */
+/* ---------------------------------------------------------------
+   LOGO: arte em PNG (public/calculadoracr-logo.png) dentro do titulo.
+   O contorno escuro da propria arte funciona nos dois temas, entao nao ha
+   placa nem cor por tema. O tilt e o aperto vem de motion/ponteiro.js
+   (data-tilt="logo", data-pressionar).
+   --------------------------------------------------------------- */
 .marca-auth,
 .marca-app {
-  font-family: var(--font-display);
-  font-weight: 700;
-  letter-spacing: -0.02em;
-  margin: 0 0 3px;
+  margin: 0 0 8px;
+  line-height: 0; /* sem a linha de texto embaixo da imagem */
 }
-.marca-auth { font-size: 1.4rem; }
-.marca-app  { font-size: 1.35rem; }
-.marca-auth span,
-.marca-app span { color: var(--accent-deep); }
+.marca-auth { margin-bottom: 12px; }
+
+.logo {
+  display: block;
+  width: auto;
+  height: clamp(36px, 24px + 3.2vw, 56px);
+  transform-origin: center;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-user-drag: none;
+}
+.marca-auth .logo { height: clamp(32px, 22px + 2.6vw, 44px); }
+
+/* botao de tema: so o icone do tema que vai ENTRAR aparece */
+.botao-tema {
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  margin-left: 6px;
+  padding: 0;
+  vertical-align: middle;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  background: var(--bg-elevated);
+  color: var(--ink-muted);
+  transition:
+    color var(--dur-micro) var(--ease-out),
+    border-color var(--dur-micro) var(--ease-out),
+    background var(--dur-micro) var(--ease-out);
+}
+.botao-tema:hover { color: var(--ink); border-color: var(--line-strong); }
+.botao-tema svg {
+  grid-area: 1 / 1;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.botao-tema .icone-lua { fill: currentColor; stroke: none; }
+.botao-tema .icone-sol { display: none; }
+:root[data-tema="escuro"] .botao-tema .icone-sol { display: block; }
+:root[data-tema="escuro"] .botao-tema .icone-lua { display: none; }
 
 .subtitulo-auth {
   color: var(--ink-muted);
@@ -279,13 +410,13 @@ input { font: inherit; }
 
 .botao-primario {
   background: var(--accent);
-  color: #032e2e;
-  box-shadow: 0 1px 2px rgba(10, 143, 144, 0.2);
+  color: var(--primario-ink);
+  box-shadow: 0 1px 2px rgb(var(--sombra-accent) / 0.2);
 }
 .botao-primario:hover:not(:disabled) {
   background: var(--accent-deep);
-  color: #fff;
-  box-shadow: 0 4px 12px -3px rgba(10, 143, 144, 0.4);
+  color: var(--primario-ink-hover);
+  box-shadow: 0 4px 12px -3px rgb(var(--sombra-accent) / 0.4);
 }
 
 .botao-secundario {
@@ -346,6 +477,8 @@ input { font: inherit; }
   display: flex;
   align-items: center;
   gap: 14px;
+  /* se as acoes descerem de linha, continuam a direita */
+  margin-left: auto;
 }
 
 .saudacao-sub {
@@ -398,9 +531,9 @@ input { font: inherit; }
 }
 .link-visao:hover { color: var(--ink); }
 .link-visao.ativo {
-  background: var(--bg);
+  background: var(--bg-elevated);
   color: var(--ink);
-  box-shadow: 0 1px 2px rgba(14, 20, 23, 0.08);
+  box-shadow: 0 1px 2px rgb(var(--sombra) / 0.08);
 }
 
 /* ===============================================================
@@ -426,6 +559,18 @@ input { font: inherit; }
      e o transform fica livre pro tilt de motion/ponteiro.js */
 }
 
+/* brilho do arco: pulsa uma vez no aperto (so opacidade) */
+.anel-brilho {
+  position: absolute;
+  inset: -3px;
+  border-radius: 50%;
+  box-shadow:
+    0 0 0 3px color-mix(in srgb, var(--accent) 45%, transparent),
+    0 0 22px 4px color-mix(in srgb, var(--accent) 55%, transparent);
+  opacity: 0;
+  pointer-events: none;
+}
+
 .anel-cr-interior {
   width: 86px;
   height: 86px;
@@ -438,6 +583,7 @@ input { font: inherit; }
 }
 
 .anel-cr-valor {
+  display: inline-block; /* o tremidinho do aperto e um translateX */
   font-family: var(--font-mono);
   font-weight: 600;
   font-size: 1.4rem;
@@ -744,8 +890,8 @@ input { font: inherit; }
   transform-origin: center;
   transition: transform var(--dur-fast) var(--ease-out);
 }
-.ponto.serie-acumulado { fill: var(--accent); stroke: var(--bg); stroke-width: 2; }
-.ponto.serie-periodo   { fill: var(--ink-faint); stroke: var(--bg); stroke-width: 1.5; }
+.ponto.serie-acumulado { fill: var(--accent); stroke: var(--bg-elevated); stroke-width: 2; }
+.ponto.serie-periodo   { fill: var(--ink-faint); stroke: var(--bg-elevated); stroke-width: 1.5; }
 /* ponto do periodo ativo cresce ~2px de raio (4->6 e 3->5) */
 .ponto.serie-acumulado.ativo { transform: scale(1.5); }
 .ponto.serie-periodo.ativo   { transform: scale(1.67); }
@@ -802,17 +948,17 @@ input { font: inherit; }
   vector-effect: non-scaling-stroke;
 }
 
-/* onda do clique e tom do movimento reduzido: nunca capturam o ponteiro */
-.grafico-onda {
-  fill: var(--accent);
-  transform-box: fill-box;
-  transform-origin: center;
-  opacity: 0;
-  pointer-events: none;
-}
-.grafico-tinta {
-  fill: var(--accent);
-  opacity: 0;
+/* Fumaca do clique (motion/fumaca.js): um canvas no fundo do cartao
+   inteiro. z-index -1 dentro do contexto isolado do cartao ([data-realce]):
+   acima do fundo e do realce, abaixo de linhas, pontos e textos. O raio
+   da borda recorta o desenho nos cantos arredondados. */
+.fumaca {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  width: 100%;
+  height: 100%;
+  border-radius: calc(var(--radius) - 1px);
   pointer-events: none;
 }
 
@@ -832,7 +978,7 @@ input { font: inherit; }
   padding: 1px 6px 1px 5px;
   border: 1px solid var(--line);
   border-radius: 100px;
-  background: var(--bg);
+  background: var(--bg-elevated);
   font-family: var(--font-mono);
   font-size: 0.66rem;
   font-weight: 600;
@@ -847,7 +993,7 @@ input { font: inherit; }
 .pilula-ref:hover,
 .pilula-ref.ativa {
   border-color: var(--cor-pilula);
-  background: color-mix(in srgb, var(--cor-pilula) 10%, var(--bg));
+  background: color-mix(in srgb, var(--cor-pilula) 14%, var(--bg-elevated));
 }
 .pilula-ref[aria-pressed="true"] { border-color: var(--cor-pilula); }
 
@@ -1054,7 +1200,7 @@ input { font: inherit; }
   right: 0;
   top: 100%;
   height: 10px;
-  background: linear-gradient(rgba(14, 20, 23, 0.08), transparent);
+  background: linear-gradient(rgb(var(--sombra) / 0.08), transparent);
   opacity: 0;
   pointer-events: none;
   transition: opacity var(--dur-base) var(--ease-out);
@@ -1062,7 +1208,7 @@ input { font: inherit; }
 
 /* so enquanto preso: fundo translucido com desfoque e a sombra embaixo */
 .periodo-cabecalho.fixado {
-  background: rgba(245, 251, 251, 0.86);
+  background: var(--cabecalho-fixado);
   -webkit-backdrop-filter: blur(8px);
   backdrop-filter: blur(8px);
 }
@@ -1295,7 +1441,7 @@ input { font: inherit; }
 }
 .selo-aprovado  { background: var(--accent-wash); color: var(--accent-deep); }
 .selo-reprovado { background: var(--danger-wash); color: var(--danger); }
-.selo-pendente  { background: #eef3f4; color: var(--ink-muted); }
+.selo-pendente  { background: var(--neutro-wash); color: var(--ink-muted); }
 
 /* no ranking o selo entra dentro de uma linha de texto, entao encolhe */
 .selo-mini {
@@ -1332,7 +1478,7 @@ input { font: inherit; }
 .materia-linha:hover .btn-linha,
 .btn-linha:focus-visible { opacity: 1; }
 
-.btn-editar { color: #c9871f; }
+.btn-editar { color: var(--aviso); }
 .btn-editar:hover { color: var(--aviso); background: var(--aviso-wash); }
 .btn-remover:hover { color: var(--danger); background: var(--danger-wash); }
 
@@ -1408,10 +1554,10 @@ input { font: inherit; }
   max-width: min(90vw, 460px);
   padding: 10px 16px;
   border-radius: 100px;
-  background: var(--ink);
-  color: #fff;
+  background: var(--toast-bg);
+  color: var(--toast-ink);
   font-size: 0.85rem;
-  box-shadow: 0 12px 32px -12px rgba(14, 20, 23, 0.55);
+  box-shadow: 0 12px 32px -12px rgb(var(--sombra) / 0.55);
   opacity: 0;
   pointer-events: none;
   transform: translate(-50%, 12px);
@@ -1442,7 +1588,7 @@ input { font: inherit; }
   border-radius: var(--radius);
   margin-bottom: 12px;
   background:
-    linear-gradient(90deg, var(--bg-subtle) 30%, #eef5f5 50%, var(--bg-subtle) 70%)
+    linear-gradient(90deg, var(--bg-subtle) 30%, var(--esqueleto-brilho) 50%, var(--bg-subtle) 70%)
     0 0 / 220% 100%;
   animation: brilho 1400ms ease-in-out infinite;
 }
@@ -1475,7 +1621,7 @@ input { font: inherit; }
   pointer-events: none;
   background: radial-gradient(
     240px circle at var(--mx, 50%) var(--my, 50%),
-    rgba(16, 201, 202, 0.11),
+    var(--realce),
     transparent 65%
   );
   opacity: 0;
@@ -1535,7 +1681,6 @@ input { font: inherit; }
     justify-content: space-between;
     flex-wrap: wrap;
   }
-  .marca-app { font-size: 1.2rem; }
 
   /* no empilhado cada nota carrega o proprio rotulo, entao a
      linha de cabecalho de colunas nao tem mais funcao */
@@ -1610,6 +1755,14 @@ input { font: inherit; }
     line-clamp: 3;
   }
   .grafico { grid-template-columns: 52px minmax(0, 1fr); }
+  .cartao-grafico { padding: 14px 14px 8px; }
+}
+
+/* Tela estreita: o viewBox do grafico acompanha a largura real (escala ~1,
+   ver grafico.js), entao estes tamanhos sao os px na tela. */
+@media (max-width: 599px) {
+  .grade-rotulo { font-size: 11px; }
+  .rotulo-valor { font-size: 12px; }
 }
 
 /* no desktop o agrupador de notas nao existe como caixa:

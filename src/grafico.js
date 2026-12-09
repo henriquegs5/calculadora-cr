@@ -2,17 +2,15 @@
 // Grafico de evolucao do CR: SVG feito a mao, sem biblioteca.
 //
 // Dividido em tres partes:
-//   1. CONSTRUCAO (criarCartaoGrafico): monta o DOM a partir da serie e
-//      guarda um "modelo" (escalas, nos, pontos) num WeakMap.
-//   2. ESTADO: periodo fixado, series desligadas etc. Mora no MODULO, e nao
-//      no DOM, porque o painel e recriado a cada nota salva -- a escolha do
-//      usuario tem que sobreviver.
+//   1. CONSTRUCAO: criarCartaoGrafico monta o cartao (cabecalho, legenda,
+//      rodape) e desenharPlano monta o SVG e as pilulas. O plano pode ser
+//      redesenhado sozinho -- quando o dominio Y muda (serie ligada/desligada)
+//      ou a largura muda em tela estreita -- sem tocar no resto do cartao, entao
+//      o foco na legenda nao se perde.
+//   2. ESTADO: periodo fixado, series desligadas, pilula escolhida etc. Mora
+//      no MODULO, e nao no DOM, porque o painel e recriado a cada nota salva.
 //   3. INTERACAO (iniciarGrafico): listeners DELEGADOS no #app, instalados
-//      uma unica vez. Nenhum listener fica nos nos do cartao, entao nada vaza
-//      quando ele e trocado.
-//
-// A leitura de valores mora numa linha fixa no cabecalho (nada de caixa
-// flutuante), e as referencias (medias e CR atual) viram pilulas no eixo Y.
+//      uma unica vez. Nenhum listener fica nos nos do cartao.
 //
 // Dependencia circular com render.js (ele importa criarCartaoGrafico, este
 // importa as primitivas de DOM): segura, porque nenhum dos dois usa o outro
@@ -22,22 +20,39 @@ import { el, svg, fmt } from './render.js';
 import {
   aCadaQuadro,
   lerpSuave,
+  limitar,
   primeiraVez,
   reduzMovimento,
   DURACAO,
   CURVA,
 } from './motion/index.js';
+import { prenderFumaca, soprarFumaca, zerarFumaca } from './motion/fumaca.js';
 
 // ---------------------------------------------------------------
 // CONSTANTES
 // ---------------------------------------------------------------
 
-const VB = { largura: 660, altura: 240 };
-const PAD = { esq: 34, dir: 16, topo: 26, baixo: 30 };
-const PLOT = {
-  largura: VB.largura - PAD.esq - PAD.dir,
-  altura: VB.altura - PAD.topo - PAD.baixo,
+// Tela larga: proporcao fixa (o SVG escala com o cartao). Tela estreita: o
+// viewBox acompanha a largura REAL do plano em px (escala ~1), com proporcao
+// 4:3 -- assim o grafico nao vira uma faixa de 90px e os rotulos dos eixos
+// ficam com o tamanho do CSS (11px), sem encolher junto.
+const LARGO = {
+  vb: { largura: 660, altura: 240 },
+  pad: { esq: 34, dir: 16, topo: 26, baixo: 30 },
+  estreito: false,
 };
+const PAD_ESTREITO = { esq: 32, dir: 12, topo: 22, baixo: 28 };
+const consultaEstreita = window.matchMedia('(max-width: 599px)');
+
+function geometria(larguraPx) {
+  if (!consultaEstreita.matches) return LARGO;
+  const largura = Math.round(limitar(larguraPx, 200, 600));
+  return {
+    vb: { largura, altura: Math.round(largura * 0.75) },
+    pad: PAD_ESTREITO,
+    estreito: true,
+  };
+}
 
 // ordem importa: o acumulado desenha por cima e vem primeiro na leitura
 const SERIES = {
@@ -80,6 +95,9 @@ const DICA_SEM_SERIE = 'Ligue uma série para ver os valores';
 const PILULA_DISTANCIA_MIN = 16; // px entre pilulas vizinhas no eixo
 const PILULA_MARGEM = 8;         // px de folga nas bordas do eixo
 
+// cliques nesses elementos tem resposta propria: nao soltam fumaca
+const CONTROLES = 'button, summary, a, input, .grafico-tabela table';
+
 // ---------------------------------------------------------------
 // ESTADO (sobrevive as reconstrucoes do cartao)
 // ---------------------------------------------------------------
@@ -91,19 +109,24 @@ const estado = {
   enfaseCursor: null,   // serie mais perto do cursor no periodo ativo
   enfaseLegenda: null,  // serie apontada na legenda
   pilulaHover: null,
-  pilulaFoco: null,
-  pilulaTocada: null,   // escolhida por clique/toque: fica ate tocar de novo ou fora
+  pilulaFoco: null,     // so foco de TECLADO (:focus-visible)
+  pilulaTocada: null,   // escolhida por clique/toque: fica ate clicar de novo
 };
+
+// Depois de desmarcar uma pilula com o mouse em cima dela, o hover nao pode
+// reacender a guia na hora -- pareceria que o clique nao funcionou. Vale ate
+// o ponteiro sair daquela pilula.
+let hoverSuprimido = null;
 
 const modelos = new WeakMap(); // cartao -> modelo
 let cartaoAtual = null;
+let ultimaLarguraPlano = 0;
 
 // haste (linha vertical do periodo ativo): posicao animada com lerpSuave
 const haste = { x: null, alvo: null };
 
 const ponteiro = { x: 0, y: 0, sujo: false, dentroDoPlano: false };
 let ultimoTipoPonteiro = 'mouse';
-let contadorIds = 0;
 
 function modeloAtual() {
   if (!cartaoAtual || !cartaoAtual.isConnected) return null;
@@ -128,35 +151,46 @@ function valoresReferencia(serie) {
   };
 }
 
-// O dominio nao e fixo em 0-10: um CR real vive entre 6 e 9 e a linha ficaria
-// colada no meio da caixa. Fecha em unidades inteiras ao redor dos dados, com
-// no minimo 2 unidades de altura -- assim uma variacao de 0,03 nao vira pico.
-function dominioY(valores) {
-  const minimo = Math.min(...valores);
-  const maximo = Math.max(...valores);
-  const altura = Math.max(2, Math.ceil(maximo) - Math.floor(minimo));
+const visivel = (id) => !estado.ocultas.has(id);
 
-  let baixo = Math.floor(minimo);
-  let alto = baixo + altura;
-  if (alto > 10) {
-    alto = 10;
-    baixo = Math.max(0, alto - altura);
+// Valores que o eixo Y precisa mostrar: series LIGADAS + referencias.
+function valoresDoDominio(serie, valoresRef) {
+  const daSerie = Object.entries(SERIES)
+    .filter(([id]) => visivel(id))
+    .flatMap(([, s]) => serie.map((p) => p[s.chave]));
+  return [...daSerie, ...Object.values(valoresRef)].filter((v) => v !== null);
+}
+
+// O dominio acompanha os dados: min/max com folga de 0,25, arredondado pra
+// meio ponto, altura minima de 1,0 e preso entre 0 e 10. Um CR entre 8,0 e
+// 8,7 vira 7,5-9 em vez de 8-10 com metade do grafico vazia.
+function dominioY(valores) {
+  let baixo = Math.max(0, Math.floor((Math.min(...valores) - 0.25) * 2) / 2);
+  let alto = Math.min(10, Math.ceil((Math.max(...valores) + 0.25) * 2) / 2);
+  if (alto - baixo < 1) {
+    alto = Math.min(10, baixo + 1);
+    baixo = Math.max(0, alto - 1);
   }
   return { baixo, alto };
 }
 
 function ticksY(baixo, alto) {
-  const passo = alto - baixo > 4 ? 2 : 1;
+  const altura = alto - baixo;
+  const passo = altura <= 2 ? 0.5 : altura <= 5 ? 1 : 2;
   const ticks = [];
-  for (let v = baixo; v <= alto; v += passo) ticks.push(v);
+  for (let v = Math.ceil(baixo / passo) * passo; v <= alto + 1e-9; v += passo) {
+    ticks.push(Math.round(v * 100) / 100);
+  }
   return ticks;
 }
+
+const textoTick = (v) => (Number.isInteger(v) ? String(v) : v.toFixed(1).replace('.', ','));
 
 // inverso do ease-out cubico: em que fracao do TEMPO o recorte passa por x
 const tempoDoProgresso = (f) => 1 - Math.cbrt(1 - Math.min(1, Math.max(0, f)));
 
 // ---------------------------------------------------------------
-// CONSTRUCAO
+// CONSTRUCAO DO CARTAO (estavel durante a vida do cartao)
 // ---------------------------------------------------------------
 
 function chaveLegenda(id) {
@@ -226,7 +260,7 @@ function fundoDoPonto(cores) {
   return `conic-gradient(${partes.join(', ')})`;
 }
 
-function criarPilula(grupo, indice, y) {
+function criarPilula(grupo, indice, y, alturaVb) {
   const cores = grupo.itens.map((i) => i.cor);
   const valorTexto = fmt(grupo.valor);
 
@@ -246,7 +280,7 @@ function criarPilula(grupo, indice, y) {
   botao.style.setProperty('--cor-pilula', cores[0]);
   botao.style.setProperty('--ponto', fundoDoPonto(cores));
   // posicao exata como reserva; posicionarPilulas() refina em px depois
-  botao.style.top = `${(y / VB.altura) * 100}%`;
+  botao.style.top = `${(y / alturaVb) * 100}%`;
   return botao;
 }
 
@@ -268,11 +302,11 @@ export function criarCartaoGrafico(serie) {
   });
 
   const valoresRef = valoresReferencia(serie);
-  const todos = [...serie.flatMap((p) => [p.cr, p.acumulado]), ...Object.values(valoresRef)].filter(
-    (v) => v !== null
-  );
+  const temAlgum =
+    serie.some((p) => p.cr !== null || p.acumulado !== null) ||
+    Object.values(valoresRef).some((v) => v !== null);
 
-  if (todos.length === 0) {
+  if (!temAlgum) {
     leituraTexto.textContent = 'Sem CR calculado ainda.';
     cartao.append(
       el('div', { classe: 'cartao-cabecalho', filhos: [titulo] }),
@@ -281,60 +315,135 @@ export function criarCartaoGrafico(serie) {
         texto: 'Lance uma nota para o gráfico aparecer.',
       })
     );
+    prenderFumaca(cartao);
     cartaoAtual = null;
     return cartao;
   }
 
-  const { baixo, alto } = dominioY(todos);
-  const periodos = serie.map((p) => p.periodo);
+  // --- area interativa (focavel) e eixo das pilulas: o conteudo e do plano
+  const area = el('div', {
+    classe: 'grafico-plano',
+    attrs: {
+      'data-plot': '',
+      tabindex: 0,
+      role: 'group',
+      'aria-label': 'Gráfico de evolução do CR. Use as setas para trocar de período e Enter para fixar.',
+    },
+  });
+  const eixo = el('div', { classe: 'grafico-eixo' });
+  const figura = el('figure', { classe: 'grafico', filhos: [eixo, area] });
+
+  // --- legenda (liga/desliga series)
+  const legenda = el('div', {
+    classe: 'seletor-series',
+    attrs: { role: 'group', 'aria-label': 'Séries do gráfico' },
+    filhos: Object.entries(SERIES).map(([id, s]) =>
+      el('button', {
+        classe: `item-grafico item-serie ${s.classe}`,
+        attrs: { type: 'button', 'data-serie-botao': id, 'aria-pressed': 'true' },
+        filhos: [chaveLegenda(id), el('span', { classe: 'item-rotulo', texto: s.legenda })],
+      })
+    ),
+  });
+
+  cartao.append(
+    el('div', { classe: 'cartao-cabecalho', filhos: [titulo, legenda] }),
+    figura,
+    el('div', { classe: 'grafico-rodape', filhos: [criarTabelaSerie(serie)] })
+  );
+
+  const modelo = {
+    cartao,
+    area,
+    eixo,
+    serie,
+    valoresRef,
+    periodos: serie.map((p) => p.periodo),
+    leitura,
+    leituraTexto,
+    leituraFixo,
+    legenda,
+    // preenchidos por desenharPlano
+    geo: null,
+    dominio: null,
+    plano: null,
+    paraX: null,
+    paraY: null,
+    gruposSerie: {},
+    pontosSerie: {},
+    linhaHaste: null,
+    rotulos: {},
+    guia: null,
+    pilulas: [],
+  };
+  modelos.set(cartao, modelo);
+  cartaoAtual = cartao;
+
+  // periodos que sumiram (materia excluida) nao podem continuar fixados
+  const existe = (p) => p !== null && modelo.periodos.includes(p);
+  if (!existe(estado.fixado)) estado.fixado = null;
+  if (!existe(estado.ativo)) estado.ativo = null;
+  estado.pilulaHover = null;
+  estado.pilulaFoco = null;
+
+  // antes de entrar no DOM o plano nao tem largura: usa a do cartao anterior
+  // ou uma estimativa pela janela; o ResizeObserver corrige se errar
+  const estimativa =
+    ultimaLarguraPlano || document.documentElement.clientWidth - 32 - 2 - 28 - 52;
+  desenharPlano(modelo, estimativa);
+  if (estado.pilulaTocada !== null && estado.pilulaTocada >= modelo.pilulas.length) {
+    estado.pilulaTocada = null;
+  }
+
+  haste.x = null; // cartao novo: a haste aparece direto na posicao, sem deslizar
+  pintar(modelo);
+  prenderFumaca(cartao);
+  observarCartao(modelo);
+  return cartao;
+}
+
+// ---------------------------------------------------------------
+// CONSTRUCAO DO PLANO (redesenhavel)
+// ---------------------------------------------------------------
+
+function desenharPlano(modelo, larguraPx) {
+  const { serie, valoresRef } = modelo;
+  const geo = geometria(larguraPx);
+  const { vb, pad } = geo;
+  const plot = { largura: vb.largura - pad.esq - pad.dir, altura: vb.altura - pad.topo - pad.baixo };
+
+  const valores = valoresDoDominio(serie, valoresRef);
+  const dominio = valores.length ? dominioY(valores) : { baixo: 0, alto: 10 };
+  const { baixo, alto } = dominio;
+
+  const periodos = modelo.periodos;
   const pMin = Math.min(...periodos);
   const pMax = Math.max(...periodos);
 
   // periodo (e nao indice) no eixo x: um salto de 2 pra 4 e um periodo sem
   // materia, e comprimir isso mentiria sobre a trajetoria
   const paraX = (p) =>
-    pMin === pMax ? PAD.esq + PLOT.largura / 2 : PAD.esq + ((p - pMin) / (pMax - pMin)) * PLOT.largura;
-  const paraY = (v) => PAD.topo + (1 - (v - baixo) / (alto - baixo)) * PLOT.altura;
+    pMin === pMax ? pad.esq + plot.largura / 2 : pad.esq + ((p - pMin) / (pMax - pMin)) * plot.largura;
+  const paraY = (v) => pad.topo + (1 - (v - baixo) / (alto - baixo)) * plot.altura;
 
   const plano = svg('svg', {
     class: 'grafico-svg',
-    viewBox: `0 0 ${VB.largura} ${VB.altura}`,
+    viewBox: `0 0 ${vb.largura} ${vb.altura}`,
     'aria-hidden': 'true',
     focusable: 'false',
   });
-
-  const idRecorte = `recorte-plano-${++contadorIds}`;
-  const defs = svg('defs');
-  const recorte = svg('clipPath', { id: idRecorte });
-  recorte.append(svg('rect', { x: PAD.esq, y: PAD.topo, width: PLOT.largura, height: PLOT.altura }));
-  defs.append(recorte);
-  plano.append(defs);
-
-  // --- fundo do plano: so aparece no "toque" com movimento reduzido
-  const tinta = svg('rect', {
-    class: 'grafico-tinta',
-    x: PAD.esq,
-    y: PAD.topo,
-    width: PLOT.largura,
-    height: PLOT.altura,
-  });
-  plano.append(tinta);
-
-  // --- ondas do clique, recortadas ao retangulo do plano
-  const camadaOnda = svg('g', { 'clip-path': `url(#${idRecorte})` });
-  plano.append(camadaOnda);
 
   // --- grade
   const grade = svg('g', { class: 'grafico-grade' });
   for (const tick of ticksY(baixo, alto)) {
     const y = paraY(tick);
-    grade.append(svg('line', { x1: PAD.esq, y1: y, x2: PAD.esq + PLOT.largura, y2: y, class: 'grade-linha' }));
-    const texto = svg('text', { x: PAD.esq - 8, y: y + 4, class: 'grade-rotulo fim' });
-    texto.textContent = String(tick);
+    grade.append(svg('line', { x1: pad.esq, y1: y, x2: pad.esq + plot.largura, y2: y, class: 'grade-linha' }));
+    const texto = svg('text', { x: pad.esq - 8, y: y + 4, class: 'grade-rotulo fim' });
+    texto.textContent = textoTick(tick);
     grade.append(texto);
   }
   for (const ponto of serie) {
-    const texto = svg('text', { x: paraX(ponto.periodo), y: VB.altura - 10, class: 'grade-rotulo meio' });
+    const texto = svg('text', { x: paraX(ponto.periodo), y: vb.altura - 9, class: 'grade-rotulo meio' });
     texto.textContent = String(ponto.periodo);
     grade.append(texto);
   }
@@ -345,17 +454,17 @@ export function criarCartaoGrafico(serie) {
   const marcas = svg('g', { class: 'grafico-marcas-ref' });
   for (const grupo of grupos) {
     const y = paraY(grupo.valor);
-    const marca = svg('line', { x1: PAD.esq - 4, x2: PAD.esq + 5, y1: y, y2: y, class: 'marca-ref' });
+    const marca = svg('line', { x1: pad.esq - 4, x2: pad.esq + 5, y1: y, y2: y, class: 'marca-ref' });
     marca.style.setProperty('--cor', grupo.itens[0].cor);
     marcas.append(marca);
   }
   plano.append(marcas);
 
-  // --- guia tracejada de uma pilula (aparece no hover/foco/toque dela)
+  // --- guia tracejada de uma pilula
   const guia = svg('line', {
     class: 'grafico-guia',
-    x1: PAD.esq,
-    x2: PAD.esq + PLOT.largura,
+    x1: pad.esq,
+    x2: pad.esq + plot.largura,
     y1: 0,
     y2: 0,
   });
@@ -393,8 +502,8 @@ export function criarCartaoGrafico(serie) {
     class: 'grafico-haste',
     x1: 0,
     x2: 0,
-    y1: PAD.topo,
-    y2: PAD.topo + PLOT.altura,
+    y1: pad.topo,
+    y2: pad.topo + plot.altura,
   });
   plano.append(linhaHaste);
 
@@ -405,54 +514,27 @@ export function criarCartaoGrafico(serie) {
     plano.append(texto);
   }
 
-  // --- area interativa: focavel, com o SVG dentro
-  const area = el('div', {
-    classe: 'grafico-plano',
-    attrs: {
-      'data-plot': '',
-      tabindex: 0,
-      role: 'group',
-      'aria-label': 'Gráfico de evolução do CR. Use as setas para trocar de período e Enter para fixar.',
-    },
-    filhos: [plano],
-  });
-
-  // --- eixo com as pilulas
-  const eixo = el('div', { classe: 'grafico-eixo' });
+  // --- pilulas
   const pilulas = grupos.map((grupo, i) => {
     const y = paraY(grupo.valor);
-    const botao = criarPilula(grupo, i, y);
-    eixo.append(botao);
-    return { botao, grupo, y };
+    return { botao: criarPilula(grupo, i, y, vb.altura), grupo, y };
   });
 
-  const figura = el('figure', { classe: 'grafico', filhos: [eixo, area] });
+  // a pilula focada por teclado tem que continuar focada depois do redesenho
+  const focoPilula = modelo.eixo.contains(document.activeElement)
+    ? document.activeElement.dataset.pill
+    : null;
 
-  // --- legenda (liga/desliga series)
-  const legenda = el('div', {
-    classe: 'seletor-series',
-    attrs: { role: 'group', 'aria-label': 'Séries do gráfico' },
-    filhos: Object.entries(SERIES).map(([id, s]) =>
-      el('button', {
-        classe: `item-grafico item-serie ${s.classe}`,
-        attrs: { type: 'button', 'data-serie-botao': id, 'aria-pressed': 'true' },
-        filhos: [chaveLegenda(id), el('span', { classe: 'item-rotulo', texto: s.legenda })],
-      })
-    ),
-  });
+  modelo.area.replaceChildren(plano);
+  modelo.eixo.replaceChildren(...pilulas.map((p) => p.botao));
+  if (focoPilula !== null) modelo.eixo.querySelector(`[data-pill="${focoPilula}"]`)?.focus();
 
-  cartao.append(
-    el('div', { classe: 'cartao-cabecalho', filhos: [titulo, legenda] }),
-    figura,
-    el('div', { classe: 'grafico-rodape', filhos: [criarTabelaSerie(serie)] })
-  );
-
-  const modelo = {
-    cartao,
-    area,
+  modelo.area.classList.toggle('estreito', geo.estreito);
+  Object.assign(modelo, {
+    geo,
+    plot,
+    dominio,
     plano,
-    eixo,
-    serie,
     paraX,
     paraY,
     gruposSerie,
@@ -460,55 +542,68 @@ export function criarCartaoGrafico(serie) {
     linhaHaste,
     rotulos,
     guia,
-    tinta,
-    camadaOnda,
-    leitura,
-    leituraTexto,
-    leituraFixo,
-    legenda,
     pilulas,
-  };
-  modelos.set(cartao, modelo);
-  cartaoAtual = cartao;
+  });
 
-  // periodos que sumiram (materia excluida) nao podem continuar fixados
-  const existe = (p) => p !== null && periodos.includes(p);
-  if (!existe(estado.fixado)) estado.fixado = null;
-  if (!existe(estado.ativo)) estado.ativo = null;
-  if (estado.pilulaTocada !== null && estado.pilulaTocada >= pilulas.length) estado.pilulaTocada = null;
-  estado.pilulaHover = null;
-  estado.pilulaFoco = null;
-
-  haste.x = null; // cartao novo: a haste aparece direto na posicao, sem deslizar
-  pintar(modelo);
-  observarEixo(modelo);
-  return cartao;
+  if (modelo.eixo.isConnected) posicionarPilulas(modelo);
 }
 
+// Redesenha o plano sem tocar no resto do cartao. A troca e uma transicao
+// curta de opacidade (as linhas nao "redesenham" de novo).
+function redesenharPlano(modelo) {
+  desenharPlano(modelo, modelo.area.clientWidth || ultimaLarguraPlano);
+  haste.x = null;
+  pintar(modelo);
+  if (!reduzMovimento() && typeof modelo.plano.animate === 'function') {
+    modelo.plano.animate([{ opacity: 0.35 }, { opacity: 1 }], { duration: 180, easing: CURVA.saida });
+  }
+}
+
+const mesmoDominio = (a, b) => a.baixo === b.baixo && a.alto === b.alto;
+
 // ---------------------------------------------------------------
-// PILULAS: afastar valores proximos (em px reais)
+// TAMANHO: pilulas em px reais e viewBox da tela estreita
 // ---------------------------------------------------------------
 
 // Um unico ResizeObserver no modulo: trocado de alvo a cada cartao novo, pra
 // nao acumular observadores de cartoes que ja sairam do DOM.
-let observadorEixo = null;
+let observador = null;
 
-function observarEixo(modelo) {
+function observarCartao(modelo) {
   if (typeof ResizeObserver === 'undefined') return;
-  observadorEixo ??= new ResizeObserver(() => {
+  observador ??= new ResizeObserver(() => {
     const atual = modeloAtual();
-    if (atual) posicionarPilulas(atual);
+    if (!atual) return;
+    const largura = atual.area.clientWidth;
+    if (largura > 0) ultimaLarguraPlano = largura;
+
+    // trocou de faixa (largo <-> estreito) ou, no estreito, a largura real
+    // se afastou do viewBox: redesenha pra manter a escala ~1
+    const estreitoAgora = consultaEstreita.matches;
+    const precisa =
+      largura > 0 &&
+      (estreitoAgora !== atual.geo.estreito ||
+        (estreitoAgora && Math.abs(largura - atual.geo.vb.largura) / atual.geo.vb.largura > 0.06));
+    if (precisa) {
+      desenharPlano(atual, largura);
+      haste.x = null;
+      pintar(atual);
+    } else {
+      posicionarPilulas(atual);
+    }
   });
-  observadorEixo.disconnect();
-  observadorEixo.observe(modelo.eixo);
+  observador.disconnect();
+  observador.observe(modelo.area);
+  observador.observe(modelo.eixo);
 }
 
 function posicionarPilulas(modelo) {
   const altura = modelo.eixo.clientHeight;
   if (altura === 0) return;
+  const alturaVb = modelo.geo.vb.altura;
 
   const itens = modelo.pilulas
-    .map((p) => ({ ...p, exato: (p.y / VB.altura) * altura }))
+    .map((p) => ({ ...p, exato: (p.y / alturaVb) * altura }))
     .sort((a, b) => a.exato - b.exato);
 
   // de cima pra baixo: cada uma no minimo 16px abaixo da anterior...
@@ -533,8 +628,6 @@ function posicionarPilulas(modelo) {
 // ---------------------------------------------------------------
 // PINTURA: aplica o estado ao DOM do cartao
 // ---------------------------------------------------------------
-
-const visivel = (id) => !estado.ocultas.has(id);
 
 function periodoMostrado() {
   return estado.ativo ?? estado.fixado;
@@ -572,9 +665,8 @@ function atualizarLeitura(modelo) {
 
   const mudou = modelo.leituraTexto.textContent !== texto;
   modelo.leituraTexto.textContent = texto;
-  // no desktop a linha e unica e pode cortar com reticencias (o significado
-  // de uma pilula mesclada e longo): o texto inteiro fica no title, e as
-  // pilulas tem o significado completo no aria-label
+  // no desktop a linha e unica e pode cortar com reticencias: o texto inteiro
+  // fica no title, e as pilulas tem o significado completo no aria-label
   modelo.leitura.title = texto;
   modelo.leituraFixo.hidden = !fixadoVisivel;
   modelo.leitura.classList.toggle('ociosa', texto === DICA_OCIOSA || texto === DICA_SEM_SERIE);
@@ -589,6 +681,8 @@ function atualizarLeitura(modelo) {
 }
 
 function posicionarRotulos(modelo, periodo) {
+  const { pad } = modelo.geo;
+  const { plot } = modelo;
   const ativos = ORDEM_LEITURA.filter((id) => visivel(id) && modelo.pontosSerie[id].has(periodo))
     .map((id) => ({ id, ...modelo.pontosSerie[id].get(periodo) }))
     .sort((a, b) => a.y - b.y); // o de cima primeiro
@@ -597,9 +691,9 @@ function posicionarRotulos(modelo, periodo) {
     modelo.rotulos[id].classList.toggle('visivel', ativos.some((a) => a.id === id));
   }
 
-  const baseDoPlano = PAD.topo + PLOT.altura;
+  const baseDoPlano = pad.topo + plot.altura;
   // perto da borda direita, o rotulo vira pro lado de dentro
-  const ladoPadrao = (x) => (x > PAD.esq + PLOT.largura - 44 ? 'esquerda' : 'direita');
+  const ladoPadrao = (x) => (x > pad.esq + plot.largura - 44 ? 'esquerda' : 'direita');
 
   ativos.forEach((ponto, i) => {
     const texto = modelo.rotulos[ponto.id];
@@ -619,7 +713,7 @@ function posicionarRotulos(modelo, periodo) {
       // altura do proprio ponto, do lado oposto ao rotulo de cima.
       y = ponto.y + 4;
       lado = ladoPadrao(ponto.x) === 'direita' ? 'esquerda' : 'direita';
-      if (ponto.x - 9 - 30 < PAD.esq) lado = 'direita'; // sem espaco a esquerda
+      if (ponto.x - 9 - 30 < pad.esq) lado = 'direita'; // sem espaco a esquerda
     }
 
     texto.setAttribute('x', lado === 'esquerda' ? ponto.x - 9 : ponto.x + 9);
@@ -629,7 +723,7 @@ function posicionarRotulos(modelo, periodo) {
 }
 
 function pintar(modelo) {
-  if (!modelo) return;
+  if (!modelo || !modelo.plano) return;
   const periodo = periodoMostrado();
   const enfase = [estado.enfaseLegenda, estado.enfaseCursor].find((id) => id && visivel(id)) ?? null;
 
@@ -652,7 +746,8 @@ function pintar(modelo) {
   }
 
   // haste e rotulos
-  const temPeriodo = periodo !== null && Object.keys(SERIES).some((id) => visivel(id) && modelo.pontosSerie[id].has(periodo));
+  const temPeriodo =
+    periodo !== null && Object.keys(SERIES).some((id) => visivel(id) && modelo.pontosSerie[id].has(periodo));
   modelo.linhaHaste.classList.toggle('visivel', temPeriodo);
   if (temPeriodo) {
     haste.alvo = modelo.paraX(periodo);
@@ -699,17 +794,18 @@ function escreverHaste(modelo) {
 function paraViewBox(modelo, clientX, clientY) {
   const r = modelo.plano.getBoundingClientRect();
   if (r.width === 0) return null;
+  const { vb } = modelo.geo;
   return {
-    x: ((clientX - r.left) / r.width) * VB.largura,
-    y: ((clientY - r.top) / r.height) * VB.altura,
+    x: ((clientX - r.left) / r.width) * vb.largura,
+    y: ((clientY - r.top) / r.height) * vb.altura,
   };
 }
 
 // periodos que tem valor em alguma serie LIGADA, em ordem
 function periodosNavegaveis(modelo) {
-  return modelo.serie
-    .map((p) => p.periodo)
-    .filter((p) => Object.keys(SERIES).some((id) => visivel(id) && modelo.pontosSerie[id].has(p)));
+  return modelo.periodos.filter((p) =>
+    Object.keys(SERIES).some((id) => visivel(id) && modelo.pontosSerie[id].has(p))
+  );
 }
 
 function periodoMaisProximo(modelo, xVb) {
@@ -791,41 +887,13 @@ function quadro(dt) {
 }
 
 // ---------------------------------------------------------------
-// FEEDBACK DO CLIQUE
-// ---------------------------------------------------------------
-
-function onda(modelo, clientX, clientY) {
-  if (reduzMovimento()) {
-    // sem escala: so um tom breve no fundo do plano
-    modelo.tinta.animate([{ opacity: 0 }, { opacity: 0.08 }, { opacity: 0 }], {
-      duration: 150,
-      easing: 'linear',
-    });
-    return;
-  }
-
-  const vb = paraViewBox(modelo, clientX, clientY);
-  if (!vb) return;
-  const circulo = svg('circle', { class: 'grafico-onda', cx: vb.x, cy: vb.y, r: 90 });
-  modelo.camadaOnda.append(circulo);
-  const animacao = circulo.animate(
-    [
-      { transform: 'scale(0.1)', opacity: 0.22 },
-      { transform: 'scale(1)', opacity: 0 },
-    ],
-    { duration: 380, easing: CURVA.saida }
-  );
-  animacao.onfinish = () => circulo.remove();
-}
-
-// ---------------------------------------------------------------
 // ACOES
 // ---------------------------------------------------------------
 
 function alternarFixado(modelo, periodo) {
   if (periodo === null) return;
   estado.fixado = estado.fixado === periodo ? null : periodo;
-  estado.pilulaTocada = null;
+  estado.pilulaTocada = null; // fixar um periodo desmarca a pilula
   pintar(modelo);
 }
 
@@ -837,12 +905,37 @@ function soltarTudo() {
   pintar(modelo);
 }
 
+function alternarPilula(modelo, i) {
+  if (estado.pilulaTocada === i) {
+    estado.pilulaTocada = null;
+    // o mouse continua em cima: sem isso a guia ficaria acesa pelo hover
+    estado.pilulaHover = null;
+    hoverSuprimido = i;
+  } else {
+    estado.pilulaTocada = i;
+    hoverSuprimido = null;
+  }
+  pintar(modelo);
+}
+
+function alternarSerie(modelo, id) {
+  if (estado.ocultas.has(id)) estado.ocultas.delete(id);
+  else estado.ocultas.add(id);
+
+  // o dominio Y depende das series ligadas: se mudou, redesenha o plano
+  const valores = valoresDoDominio(modelo.serie, modelo.valoresRef);
+  const novo = valores.length ? dominioY(valores) : modelo.dominio;
+  if (!mesmoDominio(novo, modelo.dominio)) redesenharPlano(modelo);
+  else pintar(modelo);
+}
+
 function moverPeriodo(modelo, passo) {
   const lista = periodosNavegaveis(modelo);
   if (lista.length === 0) return;
   const atual = periodoMostrado();
   const i = lista.indexOf(atual);
-  const proximo = i === -1 ? (passo > 0 ? 0 : lista.length - 1) : Math.max(0, Math.min(lista.length - 1, i + passo));
+  const proximo =
+    i === -1 ? (passo > 0 ? 0 : lista.length - 1) : Math.max(0, Math.min(lista.length - 1, i + passo));
   estado.ativo = lista[proximo];
   estado.enfaseCursor = null;
   pintar(modelo);
@@ -855,6 +948,14 @@ function moverPeriodo(modelo, passo) {
 const modeloDoEvento = (evento) => {
   const cartao = evento.target instanceof Element ? evento.target.closest('.cartao-grafico') : null;
   return cartao ? modelos.get(cartao) ?? null : null;
+};
+
+const focoDeTeclado = (elemento) => {
+  try {
+    return elemento.matches(':focus-visible');
+  } catch {
+    return true; // navegador sem :focus-visible: trata todo foco como teclado
+  }
 };
 
 function aoMover(evento) {
@@ -877,7 +978,9 @@ function aoMover(evento) {
     mudou = true;
   }
 
-  const novaPilula = pilula ? Number(pilula.dataset.pill) : null;
+  let novaPilula = pilula ? Number(pilula.dataset.pill) : null;
+  if (hoverSuprimido !== null && novaPilula !== hoverSuprimido) hoverSuprimido = null;
+  if (novaPilula === hoverSuprimido) novaPilula = null;
   if (novaPilula !== estado.pilulaHover) {
     estado.pilulaHover = novaPilula;
     mudou = true;
@@ -904,6 +1007,7 @@ function aoSairDoApp() {
   const modelo = modeloAtual();
   ponteiro.dentroDoPlano = false;
   ponteiro.sujo = false;
+  hoverSuprimido = null;
   const havia =
     estado.ativo !== null || estado.enfaseCursor || estado.enfaseLegenda || estado.pilulaHover !== null;
   estado.ativo = null;
@@ -921,7 +1025,7 @@ function aoClicar(evento) {
   const alvo = evento.target instanceof Element ? evento.target : null;
   const modelo = modeloDoEvento(evento);
 
-  // clique fora do grafico solta o que estava fixado
+  // clique fora do cartao solta periodo e pilula
   if (!modelo) {
     if (alvo && !alvo.closest('.cartao-grafico')) soltarTudo();
     return;
@@ -929,19 +1033,20 @@ function aoClicar(evento) {
 
   const botaoSerie = alvo.closest('[data-serie-botao]');
   if (botaoSerie) {
-    const id = botaoSerie.dataset.serieBotao;
-    if (estado.ocultas.has(id)) estado.ocultas.delete(id);
-    else estado.ocultas.add(id);
-    pintar(modelo);
+    alternarSerie(modelo, botaoSerie.dataset.serieBotao);
     return;
   }
 
   const pilula = alvo.closest('[data-pill]');
   if (pilula) {
-    const i = Number(pilula.dataset.pill);
-    estado.pilulaTocada = estado.pilulaTocada === i ? null : i;
-    pintar(modelo);
+    alternarPilula(modelo, Number(pilula.dataset.pill));
     return;
+  }
+
+  // fundo do cartao (cabecalho, plano, respiro): fumaca. Controles nao.
+  // evento.detail === 0 e "clique" de teclado (Enter/Espaco): sem ponto de origem.
+  if (!alvo.closest(CONTROLES) && evento.detail !== 0) {
+    soprarFumaca(evento.clientX, evento.clientY);
   }
 
   if (alvo.closest('[data-plot]')) {
@@ -956,7 +1061,6 @@ function aoClicar(evento) {
       estado.enfaseCursor = serieMaisProxima(modelo, periodo, vb.y);
     }
     alternarFixado(modelo, periodo);
-    onda(modelo, evento.clientX, evento.clientY);
   }
 }
 
@@ -992,6 +1096,10 @@ function aoFocar(evento) {
   const modelo = modeloDoEvento(evento);
   if (!modelo || !alvo) return;
 
+  // so foco de teclado mostra coisas: o foco que vem junto com um clique
+  // seguraria a guia acesa depois de desmarcar a pilula
+  if (!focoDeTeclado(alvo)) return;
+
   if (alvo.matches('[data-plot]')) {
     if (periodoMostrado() === null) {
       estado.ativo = periodosNavegaveis(modelo).at(-1) ?? null;
@@ -1019,7 +1127,7 @@ function aoDesfocar(evento) {
     return;
   }
 
-  if (alvo.closest('[data-pill]')) {
+  if (alvo.closest('[data-pill]') && estado.pilulaFoco !== null) {
     estado.pilulaFoco = null;
     pintar(modelo);
   }
@@ -1053,8 +1161,10 @@ export function zerarGrafico() {
   estado.pilulaHover = null;
   estado.pilulaFoco = null;
   estado.pilulaTocada = null;
+  hoverSuprimido = null;
   haste.x = null;
   haste.alvo = null;
+  zerarFumaca();
 }
 
 // ---------------------------------------------------------------
@@ -1090,10 +1200,11 @@ export function animarEntradaGrafico(cartao) {
     );
   }
 
+  const largura = modelo.geo.vb.largura;
   for (const pontos of Object.values(modelo.pontosSerie)) {
     let ordem = 0;
     for (const { circulo, x } of pontos.values()) {
-      const atraso = Math.max(tempoDoProgresso(x / VB.largura) * duracao, ordem * 30);
+      const atraso = Math.max(tempoDoProgresso(x / largura) * duracao, ordem * 30);
       circulo.animate([{ transform: 'scale(0)' }, { transform: 'scale(1)' }], {
         duration: 220,
         delay: atraso,
