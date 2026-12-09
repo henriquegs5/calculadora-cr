@@ -3,8 +3,22 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <meta name="theme-color" content="#10c9ca" />
+  <meta name="theme-color" content="#ffffff" />
   <title>Calculadora de CR</title>
+  <!-- Tema antes do CSS pintar: sem isso, quem usa o escuro veria um clarao
+       branco a cada carregamento. Escolha salva vence o sistema. -->
+  <script>
+    (function () {
+      var tema = null;
+      try { tema = localStorage.getItem('tema'); } catch (e) {}
+      if (tema !== 'claro' && tema !== 'escuro') {
+        tema = window.matchMedia('(prefers-color-scheme: dark)').matches ? 'escuro' : 'claro';
+      }
+      var raiz = document.documentElement;
+      raiz.setAttribute('data-tema', tema);
+      raiz.style.colorScheme = tema === 'escuro' ? 'dark' : 'light';
+    })();
+  </script>
   <link rel="stylesheet" href="/styles.css" />
 </head>
 <body>
@@ -12,7 +26,9 @@
   <!-- ===================== AUTENTICACAO ===================== -->
   <section id="tela-auth" class="tela-auth">
     <div class="cartao-auth">
-      <p class="marca-auth">calculadora<span>cr</span></p>
+      <h1 class="marca-auth">
+        <img class="logo" src="/calculadoracr-logo.png" alt="calculadoraCR" draggable="false" />
+      </h1>
       <p class="subtitulo-auth">acompanhe seu coeficiente de rendimento</p>
 
       <p id="aviso-auth" class="aviso-auth" role="status" hidden></p>
@@ -40,10 +56,22 @@
          diferentes. O anel de CR permanece a direita. -->
     <header class="cabecalho">
       <div class="cabecalho-marca">
-        <p class="marca-app">calculadora<span>cr</span></p>
+        <!-- arte do logo dentro do titulo; o img e quem inclina e aperta -->
+        <h1 class="marca-app">
+          <img class="logo" src="/calculadoracr-logo.png" alt="calculadoraCR" draggable="false" data-tilt="logo" data-pressionar />
+        </h1>
         <p class="saudacao-sub">
           <span id="contagem-materias">0 matérias</span> ·
           <button id="btnSair" type="button" class="link-sair">sair</button>
+          <button id="btnTema" type="button" class="botao-tema" aria-label="Alternar tema" aria-pressed="false">
+            <svg class="icone-sol" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" focusable="false">
+              <circle cx="12" cy="12" r="4.2" />
+              <path d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5.3 5.3l1.6 1.6M17.1 17.1l1.6 1.6M5.3 18.7l1.6-1.6M17.1 6.9l1.6-1.6" />
+            </svg>
+            <svg class="icone-lua" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" focusable="false">
+              <path d="M20 14.6A8.2 8.2 0 0 1 9.4 4a8.2 8.2 0 1 0 10.6 10.6z" />
+            </svg>
+          </button>
         </p>
       </div>
 
@@ -61,9 +89,10 @@
           aria-controls="painel-form"
         >Adicionar matéria</button>
 
-        <div class="anel-cr" id="anel-cr" role="img" aria-label="CR geral">
+        <div class="anel-cr" id="anel-cr" role="img" aria-label="CR geral" data-tilt="brinquedo" data-realce data-pressionar>
+          <span class="anel-brilho" data-brilho aria-hidden="true"></span>
           <div class="anel-cr-interior">
-            <span class="anel-cr-valor" id="valor-cr" aria-live="polite">—</span>
+            <span class="anel-cr-valor" id="valor-cr" aria-live="polite" data-tremer>—</span>
             <span class="anel-cr-legenda">CR geral</span>
           </div>
         </div>

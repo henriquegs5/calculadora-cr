@@ -11,22 +11,48 @@
   inherits: false;
 }
 
+/* ===============================================================
+   TEMAS
+   Todo valor de cor da interface vem destes tokens. O tema claro e o
+   padrao; [data-tema="escuro"] (posto no <html> por um script inline do
+   index.html, antes de pintar) troca a paleta inteira. Nenhum componente
+   tem cor propria fora daqui: isso e o que garante que o escuro cubra tudo.
+   Contraste conferido (WCAG AA, 4,5:1) pra todo token usado como texto,
+   nos dois temas.
+   =============================================================== */
 :root {
   --bg: #ffffff;
   --bg-subtle: #f5fbfb;
   --bg-elevated: #ffffff;
   --ink: #0e1417;
-  --ink-muted: #62727a;
-  --ink-faint: #97a5ab;
+  --ink-muted: #56666d;
+  --ink-faint: #66767d;
   --line: #e5eded;
   --line-strong: #d2e0e0;
   --accent: #10c9ca;
-  --accent-deep: #0a8f90;
+  --accent-deep: #067374;      /* teal usado como TEXTO: escuro o bastante pra AA */
   --accent-wash: #e8fafa;
-  --danger: #dd4f36;
+  --danger: #c0392b;
   --danger-wash: #fdeee9;
-  --aviso: #b8720c;
+  --aviso: #8f5606;
   --aviso-wash: #fdf3e3;
+  --neutro-wash: #eef3f4;
+
+  --primario-ink: #032e2e;
+  --primario-ink-hover: #ffffff;
+  --sombra: 14 20 23;          /* rgb da sombra, usado com / alfa */
+  --sombra-accent: 10 143 144;
+  --toast-bg: #0e1417;
+  --toast-ink: #ffffff;
+  --esqueleto-brilho: #e6f0f0;
+  --cabecalho-fixado: rgb(245 251 251 / 0.86);
+  --realce: rgb(16 201 202 / 0.11);
+  --cor-navegador: #ffffff;
+
+  /* fumaca do grafico (motion/fumaca.js le estas duas) */
+  --fumaca: rgb(16 201 202);
+  --fumaca-2: rgb(10 143 144);
+
 
   --font-display: 'Space Grotesk', system-ui, sans-serif;
   --font-body: 'Inter', system-ui, sans-serif;
@@ -42,8 +68,81 @@
   --dur-base: 260ms;
   --dur-lento: 460ms;
 
+  /* aliases do sistema de movimento (src/motion/index.js espelha os valores) */
+  --dur-fast: var(--dur-micro);
+  --dur-slow: var(--dur-lento);
+  --ease-press: var(--ease-spring);   /* so na soltura de um toque/clique */
+
   --radius: 12px;
   --radius-sm: 8px;
+
+  /* retas de referencia do grafico: tons ao redor do teal, sem competir
+     com as series (accent = acumulado, cinza = periodo) */
+  --ref-media-periodos: #b8720c;
+  --ref-media-crs: #4a6fa5;
+  --ref-cr-atual: #0a8f90;
+}
+
+/* Escuro: fundo quase preto neutro, superficies elevadas um passo mais
+   claras, bordas suaves e o mesmo teal, clareado pra contraste. */
+:root[data-tema="escuro"] {
+  --bg: #0b0f11;
+  --bg-subtle: #11171a;
+  --bg-elevated: #161e21;
+  --ink: #e4ecee;
+  --ink-muted: #a3b2b7;
+  --ink-faint: #84959b;
+  --line: #222c30;
+  --line-strong: #2f3b3f;
+  --accent: #19cfd0;
+  --accent-deep: #4fdede;
+  --accent-wash: #0f2b2c;
+  --danger: #ff8a73;
+  --danger-wash: #3a1c17;
+  --aviso: #f0b05a;
+  --aviso-wash: #33250f;
+  --neutro-wash: #1f292c;
+
+  --primario-ink: #032e2e;
+  --primario-ink-hover: #032e2e;
+  --sombra: 0 0 0;
+  --sombra-accent: 25 207 208;
+  --toast-bg: #e4ecee;
+  --toast-ink: #0b0f11;
+  --esqueleto-brilho: #1a2326;
+  --cabecalho-fixado: rgb(17 23 26 / 0.86);
+  --realce: rgb(25 207 208 / 0.09);
+  --cor-navegador: #0b0f11;
+
+  --fumaca: rgb(150 236 236);
+  --fumaca-2: rgb(236 248 248);
+
+
+  --ref-media-periodos: #e0a64a;
+  --ref-media-crs: #8aaee6;
+  --ref-cr-atual: #4fdede;
+}
+
+/* Troca de tema sem View Transitions (ou com movimento reduzido): as cores
+   esmaecem 150ms. So durante a troca, pra nao pesar o resto do tempo. */
+.tema-trocando,
+.tema-trocando *,
+.tema-trocando *::before,
+.tema-trocando *::after {
+  transition:
+    background-color 150ms linear,
+    color 150ms linear,
+    border-color 150ms linear,
+    fill 150ms linear,
+    stroke 150ms linear !important;
+}
+
+/* Com View Transitions, o circulo e animado pelo JS (tema.js); o par
+   antigo/novo nao faz o esmaecimento padrao por baixo. */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
 }
 
 *, *::before, *::after { box-sizing: border-box; }
@@ -68,14 +167,26 @@ input { font: inherit; }
   border-radius: 4px;
 }
 
-/* Respeitar reduced-motion nao e desligar tudo: e reduzir a
-   deslocamento/escala mantendo as transicoes de cor, que ainda ajudam
-   a entender o que mudou. */
+/* Reduced-motion nao e desligar tudo: e tirar o DESLOCAMENTO (translate,
+   escala, rotacao) e manter fades curtos e transicoes de cor, que ainda
+   ajudam a entender o que mudou. Todo conteudo continua visivel.
+   As keyframes de entrada sao redefinidas mais abaixo, so com opacidade. */
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
-    animation-duration: 0.01ms !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
+    animation-duration: 150ms !important;
+    animation-delay: 0ms !important;
+    transition-duration: 150ms !important;
+    transition-delay: 0ms !important;
+    /* transform muda na hora, sem trajeto; so cor e opacidade transicionam */
+    transition-property: opacity, color, background-color, border-color,
+      box-shadow, fill, stroke, outline-color !important;
+    scroll-behavior: auto !important;
+  }
+
+  /* loops de carregamento ficam estaticos */
+  .esqueleto,
+  .girando {
+    animation: none !important;
   }
 }
 
@@ -114,6 +225,16 @@ input { font: inherit; }
   to   { opacity: 1; transform: none; }
 }
 
+/* Movimento reduzido: as mesmas entradas, so que como fade. Redefinir a
+   keyframe com o mesmo nome troca todas as entradas de uma vez, sem
+   precisar caçar cada seletor que usa surgir/surgir-escala/abrir-painel. */
+@media (prefers-reduced-motion: reduce) {
+  @keyframes surgir        { from { opacity: 0; } to { opacity: 1; } }
+  @keyframes surgir-escala { from { opacity: 0; } to { opacity: 1; } }
+  @keyframes abrir-painel  { from { opacity: 0; } to { opacity: 1; } }
+  @keyframes colapsar      { from { opacity: 1; } to { opacity: 0; } }
+}
+
 /* ===============================================================
    AUTENTICACAO
    =============================================================== */
@@ -137,22 +258,65 @@ input { font: inherit; }
   padding: 38px 34px;
   width: 100%;
   max-width: 372px;
-  box-shadow: 0 1px 2px rgba(14, 20, 23, 0.04), 0 12px 32px -12px rgba(14, 20, 23, 0.1);
+  box-shadow: 0 1px 2px rgb(var(--sombra) / 0.04), 0 12px 32px -12px rgb(var(--sombra) / 0.1);
   animation: surgir-escala var(--dur-lento) var(--ease-out) both;
 }
 
-/* a marca tem o mesmo desenho no login e no app: mesmo produto, mesma cara */
+/* ---------------------------------------------------------------
+   LOGO: arte em PNG (public/calculadoracr-logo.png) dentro do titulo.
+   O contorno escuro da propria arte funciona nos dois temas, entao nao ha
+   placa nem cor por tema. O tilt e o aperto vem de motion/ponteiro.js
+   (data-tilt="logo", data-pressionar).
+   --------------------------------------------------------------- */
 .marca-auth,
 .marca-app {
-  font-family: var(--font-display);
-  font-weight: 700;
-  letter-spacing: -0.02em;
-  margin: 0 0 3px;
+  margin: 0 0 8px;
+  line-height: 0; /* sem a linha de texto embaixo da imagem */
 }
-.marca-auth { font-size: 1.4rem; }
-.marca-app  { font-size: 1.35rem; }
-.marca-auth span,
-.marca-app span { color: var(--accent-deep); }
+.marca-auth { margin-bottom: 12px; }
+
+.logo {
+  display: block;
+  width: auto;
+  height: clamp(36px, 24px + 3.2vw, 56px);
+  transform-origin: center;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-user-drag: none;
+}
+.marca-auth .logo { height: clamp(32px, 22px + 2.6vw, 44px); }
+
+/* botao de tema: so o icone do tema que vai ENTRAR aparece */
+.botao-tema {
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  margin-left: 6px;
+  padding: 0;
+  vertical-align: middle;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  background: var(--bg-elevated);
+  color: var(--ink-muted);
+  transition:
+    color var(--dur-micro) var(--ease-out),
+    border-color var(--dur-micro) var(--ease-out),
+    background var(--dur-micro) var(--ease-out);
+}
+.botao-tema:hover { color: var(--ink); border-color: var(--line-strong); }
+.botao-tema svg {
+  grid-area: 1 / 1;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.botao-tema .icone-lua { fill: currentColor; stroke: none; }
+.botao-tema .icone-sol { display: none; }
+:root[data-tema="escuro"] .botao-tema .icone-sol { display: block; }
+:root[data-tema="escuro"] .botao-tema .icone-lua { display: none; }
 
 .subtitulo-auth {
   color: var(--ink-muted);
@@ -246,13 +410,13 @@ input { font: inherit; }
 
 .botao-primario {
   background: var(--accent);
-  color: #032e2e;
-  box-shadow: 0 1px 2px rgba(10, 143, 144, 0.2);
+  color: var(--primario-ink);
+  box-shadow: 0 1px 2px rgb(var(--sombra-accent) / 0.2);
 }
 .botao-primario:hover:not(:disabled) {
   background: var(--accent-deep);
-  color: #fff;
-  box-shadow: 0 4px 12px -3px rgba(10, 143, 144, 0.4);
+  color: var(--primario-ink-hover);
+  box-shadow: 0 4px 12px -3px rgb(var(--sombra-accent) / 0.4);
 }
 
 .botao-secundario {
@@ -306,13 +470,15 @@ input { font: inherit; }
   padding: 30px 0 24px;
   border-bottom: 1px solid var(--line);
   margin-bottom: 26px;
-  animation: surgir var(--dur-lento) var(--ease-out) both;
+  /* a entrada vem de motion/revelar.js (uma vez por sessao) */
 }
 
 .cabecalho-acoes {
   display: flex;
   align-items: center;
   gap: 14px;
+  /* se as acoes descerem de linha, continuam a direita */
+  margin-left: auto;
 }
 
 .saudacao-sub {
@@ -365,9 +531,9 @@ input { font: inherit; }
 }
 .link-visao:hover { color: var(--ink); }
 .link-visao.ativo {
-  background: var(--bg);
+  background: var(--bg-elevated);
   color: var(--ink);
-  box-shadow: 0 1px 2px rgba(14, 20, 23, 0.08);
+  box-shadow: 0 1px 2px rgb(var(--sombra) / 0.08);
 }
 
 /* ===============================================================
@@ -387,9 +553,22 @@ input { font: inherit; }
     var(--accent) calc(var(--pct) * 1%),
     var(--line) calc(var(--pct) * 1%)
   );
-  /* graças ao @property la em cima, isso interpola de verdade */
+  /* graÃ§as ao @property la em cima, isso interpola de verdade */
   transition: --pct 900ms var(--ease-out);
-  animation: surgir-escala var(--dur-lento) var(--ease-out) both;
+  /* sem animacao propria: entra junto com o cabecalho (motion/revelar.js),
+     e o transform fica livre pro tilt de motion/ponteiro.js */
+}
+
+/* brilho do arco: pulsa uma vez no aperto (so opacidade) */
+.anel-brilho {
+  position: absolute;
+  inset: -3px;
+  border-radius: 50%;
+  box-shadow:
+    0 0 0 3px color-mix(in srgb, var(--accent) 45%, transparent),
+    0 0 22px 4px color-mix(in srgb, var(--accent) 55%, transparent);
+  opacity: 0;
+  pointer-events: none;
 }
 
 .anel-cr-interior {
@@ -404,6 +583,7 @@ input { font: inherit; }
 }
 
 .anel-cr-valor {
+  display: inline-block; /* o tremidinho do aperto e um translateX */
   font-family: var(--font-mono);
   font-weight: 600;
   font-size: 1.4rem;
@@ -548,50 +728,101 @@ input { font: inherit; }
 
 .cartao-cabecalho {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
   gap: 12px;
   flex-wrap: wrap;
-  margin-bottom: 4px;
+  margin-bottom: 6px;
 }
 
-.filtro-serie {
-  display: inline-flex;
-  gap: 2px;
-  padding: 2px;
-  background: var(--bg-subtle);
-  border: 1px solid var(--line);
+.cartao-titulo {
+  flex: 1 1 260px;
+  min-width: 0;
+}
+
+/* Leitura: UMA linha fixa sob o titulo, no lugar da caixa flutuante.
+   A altura e reservada mesmo ociosa, pra o cartao nunca mudar de tamanho. */
+.grafico-leitura {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 3px 0 0;
+  min-height: 1.4em;
+  line-height: 1.4;
+  font-size: 0.78rem;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.grafico-leitura.ociosa { color: var(--ink-faint); }
+
+.leitura-texto {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+
+.leitura-fixo {
+  flex: none;
+  font-size: 0.62rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  padding: 1px 7px;
   border-radius: 100px;
+  background: var(--accent-wash);
+  color: var(--accent-deep);
 }
+.leitura-fixo[hidden] { display: none; }
 
-.botao-filtro {
+/* ---------------------------------------------------------------
+   LEGENDA (liga/desliga series; apontar enfatiza a serie)
+   --------------------------------------------------------------- */
+
+.seletor-series { display: inline-flex; gap: 2px; flex-wrap: wrap; }
+
+.item-grafico {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
   border: none;
   background: none;
-  padding: 5px 11px;
-  border-radius: 100px;
+  padding: 4px 8px;
+  border-radius: var(--radius-sm);
   font-size: 0.75rem;
-  font-weight: 500;
   color: var(--ink-muted);
+  text-align: left;
   white-space: nowrap;
   transition:
     background var(--dur-micro) var(--ease-out),
     color var(--dur-micro) var(--ease-out);
 }
-.botao-filtro:hover { color: var(--ink); }
-.botao-filtro.ativo {
-  background: var(--bg);
-  color: var(--ink);
-  box-shadow: 0 1px 2px rgba(14, 20, 23, 0.08);
-}
+.item-grafico:hover { background: var(--bg-subtle); color: var(--ink); }
+.item-grafico.ligada { color: var(--ink); }
+
+/* serie desligada: a chave de linha fica apagada */
+.item-serie svg { opacity: 0.35; transition: opacity var(--dur-micro) var(--ease-out); }
+.item-serie.ligada svg { opacity: 1; }
 
 /* ---------------------------------------------------------------
    GRAFICO (SVG na mao)
    --------------------------------------------------------------- */
 
+/* eixo de pilulas a esquerda + plano. As duas colunas tem a mesma altura,
+   entao a posicao em % de uma pilula bate com a altura no SVG. */
 .grafico {
   margin: 0;
   position: relative;
+  display: grid;
+  grid-template-columns: 58px minmax(0, 1fr);
 }
+
+.grafico-plano {
+  position: relative;
+  border-radius: var(--radius-sm);
+  cursor: crosshair;
+}
+.grafico-plano:focus-visible { outline-offset: 4px; }
 
 .grafico-svg {
   display: block;
@@ -640,88 +871,139 @@ input { font: inherit; }
   stroke-dasharray: 5 4;
 }
 
-.ponto { stroke-dasharray: none; }
-.ponto.serie-acumulado { fill: var(--accent); stroke: var(--bg); stroke-width: 2; }
-.ponto.serie-periodo   { fill: var(--ink-faint); stroke: var(--bg); stroke-width: 1.5; r: 3; }
-
-.ponta-rotulo {
-  font-family: var(--font-mono);
-  font-size: 11px;
-  font-weight: 600;
-  fill: var(--ink);
+.serie-grupo {
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--dur-base) var(--ease-out);
 }
+.serie-grupo.visivel { opacity: 1; }
+
+/* enfase: a serie perto do cursor (ou apontada na legenda) ganha 1px; a
+   outra recua pra ~35%, sem sumir */
+.serie-grupo.visivel.atenuada { opacity: 0.35; }
+.serie-grupo.enfatizada .linha.serie-acumulado { stroke-width: 3; }
+.serie-grupo.enfatizada .linha.serie-periodo { stroke-width: 2.25; }
+
+.ponto {
+  stroke-dasharray: none;
+  transform-box: fill-box;
+  transform-origin: center;
+  transition: transform var(--dur-fast) var(--ease-out);
+}
+.ponto.serie-acumulado { fill: var(--accent); stroke: var(--bg-elevated); stroke-width: 2; }
+.ponto.serie-periodo   { fill: var(--ink-faint); stroke: var(--bg-elevated); stroke-width: 1.5; }
+/* ponto do periodo ativo cresce ~2px de raio (4->6 e 3->5) */
+.ponto.serie-acumulado.ativo { transform: scale(1.5); }
+.ponto.serie-periodo.ativo   { transform: scale(1.67); }
 
 .chave {
   stroke-width: 2;
   stroke-linecap: round;
 }
 
-/* entrada: o acumulado se DESENHA, o resto so aparece. Animar as duas linhas
-   ao mesmo tempo faria o olho nao saber qual seguir. */
-.grafico.animando .linha.serie-acumulado {
-  stroke-dasharray: 1400;
-  stroke-dashoffset: 1400;
-  animation: tracar 900ms var(--ease-out) both;
-}
-.grafico.animando .linha.serie-periodo,
-.grafico.animando .ponta-rotulo {
-  animation: aparecer var(--dur-lento) var(--ease-out) both;
-  animation-delay: 420ms;
-}
-.grafico.animando .ponto {
-  animation: aparecer var(--dur-base) var(--ease-out) both;
-  animation-delay: 560ms;
-}
-
-@keyframes tracar { to { stroke-dashoffset: 0; } }
-
-.grafico-cursor {
+/* haste do periodo ativo: fina, desliza com lerp (motion no JS) */
+.grafico-haste {
   stroke: var(--line-strong);
   stroke-width: 1;
-  stroke-dasharray: 3 3;
-  transition: opacity var(--dur-micro) var(--ease-out);
-}
-
-.grafico-alvo {
-  fill: transparent;
-  cursor: crosshair;
-}
-
-.grafico-dica {
-  position: absolute;
-  top: 4px;
-  transform: translateX(-50%);
-  background: var(--bg-elevated);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
-  padding: 8px 11px;
-  box-shadow: 0 8px 24px -10px rgba(14, 20, 23, 0.3);
+  vector-effect: non-scaling-stroke;
+  opacity: 0;
+  transition: opacity var(--dur-fast) var(--ease-out);
   pointer-events: none;
-  min-width: 128px;
 }
-.grafico-dica[hidden] { display: none; }
-.grafico-dica.a-esquerda { transform: translateX(-100%); }
+.grafico-haste.visivel { opacity: 1; }
 
-.dica-titulo {
-  margin: 0 0 5px;
-  font-size: 0.68rem;
-  text-transform: uppercase;
-  letter-spacing: 0.07em;
-  color: var(--ink-faint);
-}
-
-.dica-linha {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin: 0 0 2px;
-  font-size: 0.82rem;
-}
-.dica-linha strong {
+/* valor ao lado de cada ponto ativo: sem caixa, numeros tabulares */
+.rotulo-valor {
+  stroke: none;
   font-family: var(--font-mono);
+  font-size: 11.5px;
+  font-weight: 600;
   font-variant-numeric: tabular-nums;
+  opacity: 0;
+  transition: opacity var(--dur-fast) var(--ease-out);
+  pointer-events: none;
 }
-.dica-serie { color: var(--ink-muted); font-size: 0.75rem; }
+.rotulo-valor.serie-acumulado { fill: var(--accent-deep); }
+.rotulo-valor.serie-periodo   { fill: var(--ink-muted); }
+.rotulo-valor.visivel { opacity: 1; }
+
+/* guia tracejada da pilula apontada: fraca, so pra ler a altura */
+.grafico-guia {
+  stroke: var(--cor, var(--ink-faint));
+  stroke-width: 1;
+  stroke-dasharray: 3 4;
+  vector-effect: non-scaling-stroke;
+  opacity: 0;
+  transition: opacity 150ms var(--ease-out);
+  pointer-events: none;
+}
+.grafico-guia.visivel { opacity: 0.75; }
+
+/* marca curta no eixo, na altura EXATA de cada referencia: e ela que
+   aponta o valor certo quando a pilula precisou ser afastada */
+.marca-ref {
+  stroke: var(--cor);
+  stroke-width: 2;
+  stroke-linecap: round;
+  vector-effect: non-scaling-stroke;
+}
+
+/* Fumaca do clique (motion/fumaca.js): um canvas no fundo do cartao
+   inteiro. z-index -1 dentro do contexto isolado do cartao ([data-realce]):
+   acima do fundo e do realce, abaixo de linhas, pontos e textos. O raio
+   da borda recorta o desenho nos cantos arredondados. */
+.fumaca {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  width: 100%;
+  height: 100%;
+  border-radius: calc(var(--radius) - 1px);
+  pointer-events: none;
+}
+
+/* ---------------------------------------------------------------
+   PILULAS DE REFERENCIA (eixo Y)
+   --------------------------------------------------------------- */
+
+.grafico-eixo { position: relative; }
+
+.pilula-ref {
+  position: absolute;
+  right: 4px;
+  transform: translateY(calc(-50% + var(--empurrao, 0px)));
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 6px 1px 5px;
+  border: 1px solid var(--line);
+  border-radius: 100px;
+  background: var(--bg-elevated);
+  font-family: var(--font-mono);
+  font-size: 0.66rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.5;
+  color: var(--ink);
+  white-space: nowrap;
+  transition:
+    border-color var(--dur-fast) var(--ease-out),
+    background var(--dur-fast) var(--ease-out);
+}
+.pilula-ref:hover,
+.pilula-ref.ativa {
+  border-color: var(--cor-pilula);
+  background: color-mix(in srgb, var(--cor-pilula) 14%, var(--bg-elevated));
+}
+.pilula-ref[aria-pressed="true"] { border-color: var(--cor-pilula); }
+
+.pilula-ponto {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--ponto);
+}
 
 .grafico-rodape {
   display: flex;
@@ -730,20 +1012,6 @@ input { font: inherit; }
   gap: 12px;
   flex-wrap: wrap;
   padding: 4px 0 6px;
-}
-
-.grafico-legenda {
-  display: flex;
-  gap: 16px;
-  flex-wrap: wrap;
-}
-
-.legenda-item {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 0.75rem;
-  color: var(--ink-muted);
 }
 
 .grafico-tabela summary {
@@ -897,18 +1165,24 @@ input { font: inherit; }
   border: 1px solid var(--line);
   border-radius: var(--radius);
   margin-bottom: 18px;
-  overflow: hidden;
+  /* clip, e nao hidden: recorta os cantos arredondados do mesmo jeito, mas
+     nao vira container de rolagem -- e e isso que deixa o cabecalho sticky
+     funcionar. A entrada vem de motion/revelar.js. */
+  overflow: clip;
   background: var(--bg-elevated);
-  /* --i e definido no JS: escalona a entrada de cada periodo */
-  animation: surgir var(--dur-base) var(--ease-out) both;
-  animation-delay: calc(var(--i, 0) * 55ms);
 }
 
-/* periodo que ja estava na tela: reconstruir a secao nao e motivo pra
-   reanimar. So a primeira aparicao entra. */
-.periodo.sem-entrada { animation: none; }
+/* 1px logo acima do cabecalho: quando sai pelo topo da tela, o cabecalho
+   esta grudado (motion/fixo.js). margin negativa pra nao ocupar espaco. */
+.sentinela-fixo {
+  height: 1px;
+  margin-bottom: -1px;
+}
 
 .periodo-cabecalho {
+  position: sticky;
+  top: 0;
+  z-index: 3;
   display: flex;
   align-items: baseline;
   justify-content: space-between;
@@ -917,6 +1191,28 @@ input { font: inherit; }
   background: var(--bg-subtle);
   border-bottom: 1px solid var(--line);
 }
+
+/* sombra como pseudo-elemento: so a opacidade transiciona */
+.periodo-cabecalho::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 100%;
+  height: 10px;
+  background: linear-gradient(rgb(var(--sombra) / 0.08), transparent);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--dur-base) var(--ease-out);
+}
+
+/* so enquanto preso: fundo translucido com desfoque e a sombra embaixo */
+.periodo-cabecalho.fixado {
+  background: var(--cabecalho-fixado);
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+}
+.periodo-cabecalho.fixado::after { opacity: 1; }
 
 .periodo-titulo {
   font-family: var(--font-display);
@@ -1017,7 +1313,7 @@ input { font: inherit; }
 .materia-linha.recem-adicionada {
   animation:
     surgir var(--dur-base) var(--ease-out) both,
-    destacar 1100ms var(--ease-in-out) both;
+    destacar 480ms var(--ease-in-out) both;
 }
 
 /* linha saindo: colapsa em vez de sumir de repente */
@@ -1145,7 +1441,7 @@ input { font: inherit; }
 }
 .selo-aprovado  { background: var(--accent-wash); color: var(--accent-deep); }
 .selo-reprovado { background: var(--danger-wash); color: var(--danger); }
-.selo-pendente  { background: #eef3f4; color: var(--ink-muted); }
+.selo-pendente  { background: var(--neutro-wash); color: var(--ink-muted); }
 
 /* no ranking o selo entra dentro de uma linha de texto, entao encolhe */
 .selo-mini {
@@ -1182,12 +1478,12 @@ input { font: inherit; }
 .materia-linha:hover .btn-linha,
 .btn-linha:focus-visible { opacity: 1; }
 
-.btn-editar { color: #c9871f; }
+.btn-editar { color: var(--aviso); }
 .btn-editar:hover { color: var(--aviso); background: var(--aviso-wash); }
 .btn-remover:hover { color: var(--danger); background: var(--danger-wash); }
 
 /* confirmar/cancelar pertencem a uma linha que JA esta aberta em edicao:
-   escondê-los no hover seria esconder a saida do modo */
+   escondÃª-los no hover seria esconder a saida do modo */
 .materia-linha.editando .btn-linha { opacity: 1; }
 .btn-confirmar { color: var(--accent-deep); }
 .btn-confirmar:hover { background: var(--accent-wash); }
@@ -1196,6 +1492,19 @@ input { font: inherit; }
 /* em telas de toque nao existe hover: os botoes ficam sempre visiveis */
 @media (hover: none) {
   .btn-linha { opacity: 1; }
+}
+
+/* Toque: sem efeitos de ponteiro, so a resposta de pressionar.
+   `scale` (a propriedade individual) e nao `transform`: assim ela compoe
+   com os transforms que ja existem e nao exige mexer nas listas de
+   transition de cada componente -- reescreve-las aqui apagaria as
+   transicoes de cor. */
+@media (hover: none) {
+  button:active:not(:disabled),
+  .link-visao:active,
+  .grafico-tabela summary:active {
+    scale: 0.97;
+  }
 }
 
 /* ---------------------------------------------------------------
@@ -1245,10 +1554,10 @@ input { font: inherit; }
   max-width: min(90vw, 460px);
   padding: 10px 16px;
   border-radius: 100px;
-  background: var(--ink);
-  color: #fff;
+  background: var(--toast-bg);
+  color: var(--toast-ink);
   font-size: 0.85rem;
-  box-shadow: 0 12px 32px -12px rgba(14, 20, 23, 0.55);
+  box-shadow: 0 12px 32px -12px rgb(var(--sombra) / 0.55);
   opacity: 0;
   pointer-events: none;
   transform: translate(-50%, 12px);
@@ -1279,12 +1588,67 @@ input { font: inherit; }
   border-radius: var(--radius);
   margin-bottom: 12px;
   background:
-    linear-gradient(90deg, var(--bg-subtle) 30%, #eef5f5 50%, var(--bg-subtle) 70%)
+    linear-gradient(90deg, var(--bg-subtle) 30%, var(--esqueleto-brilho) 50%, var(--bg-subtle) 70%)
     0 0 / 220% 100%;
   animation: brilho 1400ms ease-in-out infinite;
 }
 .esqueleto:nth-child(2) { height: 128px; }
 .esqueleto:nth-child(3) { height: 96px; opacity: 0.6; }
+
+/* ===============================================================
+   MOVIMENTO: REVELAR, REALCE, TILT E HOVER
+   (comportamento em src/motion/; aqui so a aparencia)
+   =============================================================== */
+
+/* So existe quando o JS adiciona a classe: sem JS (ou sem
+   IntersectionObserver), nada comeca escondido. */
+.revelar-pendente { opacity: 0; }
+
+/* Realce radial que segue o cursor (cartao do grafico, KPIs e anel).
+   Atras do conteudo e acima do fundo do proprio cartao: isolation cria o
+   contexto e o z-index -1 coloca o brilho entre os dois. So a opacidade
+   transiciona; --mx/--my sao escritos pelo laco de quadros. */
+[data-realce] {
+  position: relative;
+  isolation: isolate;
+}
+[data-realce]::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  pointer-events: none;
+  background: radial-gradient(
+    240px circle at var(--mx, 50%) var(--my, 50%),
+    var(--realce),
+    transparent 65%
+  );
+  opacity: 0;
+  transition: opacity var(--dur-base) var(--ease-out);
+}
+[data-realce].realce-ativo::before { opacity: 1; }
+
+/* Tilt: o transform vem do JS. Nos KPIs, o realce acima faz o papel de
+   brilho (glare), entao nao ha um segundo pseudo-elemento. */
+[data-tilt] { transform-origin: center; }
+
+/* Selos e links: cor com transicao em todo lugar */
+.selo {
+  transition:
+    background var(--dur-fast) var(--ease-out),
+    color var(--dur-fast) var(--ease-out);
+}
+
+/* Ranking: um passo de 2px pra direita ao apontar. So com mouse e sem
+   pedido de movimento reduzido -- deslocamento e justamente o que o
+   reduced-motion tira. Sem tilt e sem imã em listas, tabelas e grafico. */
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  .ranking-item {
+    transition: transform var(--dur-fast) var(--ease-out);
+  }
+  .ranking-item:hover { transform: translateX(2px); }
+}
 
 /* ===============================================================
    RESPONSIVO
@@ -1317,7 +1681,6 @@ input { font: inherit; }
     justify-content: space-between;
     flex-wrap: wrap;
   }
-  .marca-app { font-size: 1.2rem; }
 
   /* no empilhado cada nota carrega o proprio rotulo, entao a
      linha de cabecalho de colunas nao tem mais funcao */
@@ -1376,6 +1739,30 @@ input { font: inherit; }
   .materia-linha.editando .materia-acoes { justify-self: start; }
 
   .grafico-rodape { align-items: flex-start; }
+
+  /* tela estreita: a leitura quebra em ate tres linhas (o significado de uma
+     pilula mesclada precisa), e as tres ficam reservadas pra o cartao nao
+     mudar de altura ao tocar. Mais que isso corta, sem empurrar nada. */
+  .grafico-leitura {
+    white-space: normal;
+    align-items: flex-start;
+    height: 4.2em;
+  }
+  .leitura-texto {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+    line-clamp: 3;
+  }
+  .grafico { grid-template-columns: 52px minmax(0, 1fr); }
+  .cartao-grafico { padding: 14px 14px 8px; }
+}
+
+/* Tela estreita: o viewBox do grafico acompanha a largura real (escala ~1,
+   ver grafico.js), entao estes tamanhos sao os px na tela. */
+@media (max-width: 599px) {
+  .grade-rotulo { font-size: 11px; }
+  .rotulo-valor { font-size: 12px; }
 }
 
 /* no desktop o agrupador de notas nao existe como caixa:

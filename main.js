@@ -18,11 +18,15 @@ import {
   criarFormularioMateria,
   criarPainelEstatisticas,
 } from './src/render.js';
+import { reduzMovimento as reduzirMovimento, zerarRegistro } from './src/motion/index.js';
+import { revelar } from './src/motion/revelar.js';
+import { animarContadores } from './src/motion/contar.js';
+import { observarCabecalhosFixos } from './src/motion/fixo.js';
+import { iniciarPonteiro } from './src/motion/ponteiro.js';
+import { iniciarGrafico, animarEntradaGrafico, zerarGrafico } from './src/grafico.js';
+import { iniciarTema } from './src/tema.js';
 
 const $ = (id) => document.getElementById(id);
-
-const reduzirMovimento = () =>
-  window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 const espera = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -119,6 +123,10 @@ auth.aoMudarAuth(async (usuario) => {
     return;
   }
 
+  // o app acabou de sair do `hidden`: o cabecalho entra uma vez por sessao
+  // (eventos repetidos, como renovacao de token, nao reanimam: chave ja marcada)
+  revelar(document.querySelector('.cabecalho'), 'reveal:cabecalho');
+
   try {
     await store.carregar();
   } catch (e) {
@@ -139,28 +147,31 @@ const ordensPorPeriodo = new Map(); // periodo -> { coluna, direcao }
 // A visao consolidada e um bloco unico, entao tem um estado so.
 let ordemConsolidada = null;
 
-let filtroSerie = 'ambas';
-
 let editando = null;      // id da materia com a linha aberta em edicao
 let linhaEdicao = null;   // o no dela, reaproveitado entre renderizacoes
 
 // reconciliacao
 const idsRenderizados = new Set();
 const cacheLinhas = new Map();  // id -> { assinatura, node }
-const secoesVistas = new Set(); // periodos (ou 'consolidado') que ja entraram
-let animarGrafico = true;
 let crAnterior = null;
+// O destaque de "materia nova" so vale pra o que foi adicionado DEPOIS do
+// carregamento: na primeira pintura (ou ao logar de novo) todo id e "novo"
+// pro conjunto acima, e destacar o boletim inteiro nao diria nada.
+let cargaInicialFeita = false;
+// "esta secao ja entrou?" mora no registro de motion/index.js (chaves
+// reveal:*), que sobrevive aos re-renders e e zerado no logout.
 
 function zerarUi() {
   idsRenderizados.clear();
   cacheLinhas.clear();
-  secoesVistas.clear();
   ordensPorPeriodo.clear();
   ordemConsolidada = null;
   editando = null;
   linhaEdicao = null;
-  animarGrafico = true;
   crAnterior = null;
+  cargaInicialFeita = false;
+  zerarRegistro(); // proxima sessao ve as entradas de novo e nao herda valores
+  zerarGrafico();  // e nao herda periodo fixado nem series desligadas
   fecharForm();
   $('lista-periodos').replaceChildren();
   $('painel-stats').replaceChildren();
@@ -188,9 +199,6 @@ function atualizarNav(visao) {
 }
 
 window.addEventListener('hashchange', () => {
-  // trocar de visao troca o bloco inteiro: deixar a entrada animar de novo
-  // ajuda a entender que a tela mudou
-  secoesVistas.clear();
   editando = null;
   linhaEdicao = null;
   renderizar();
@@ -350,13 +358,6 @@ function ordenarConsolidado(coluna) {
   renderizar();
 }
 
-function trocarFiltroSerie(id) {
-  if (id === filtroSerie) return;
-  filtroSerie = id;
-  animarGrafico = true; // serie nova: vale redesenhar o traco
-  renderizar();
-}
-
 // ---------------------------------------------------------------
 // CONTADOR DO CR
 // ---------------------------------------------------------------
@@ -447,18 +448,27 @@ function renderizarStats(resultado) {
 
   if (!stats) {
     painel.replaceChildren();
-    animarGrafico = true; // proxima vez que aparecer, aparece animando
     return;
   }
 
-  painel.replaceChildren(
-    criarPainelEstatisticas(stats, {
-      filtro: filtroSerie,
-      aoTrocarFiltro: trocarFiltroSerie,
-      animar: animarGrafico,
-    })
-  );
-  animarGrafico = false;
+  painel.replaceChildren(criarPainelEstatisticas(stats));
+
+  // O painel inteiro acabou de ser recriado. As chaves e que decidem: o que
+  // ja entrou nesta sessao aparece direto; numero que mudou interpola do
+  // anterior. A ordem das chamadas vira a ordem do escalonamento.
+  // a entrada das linhas acompanha a revelacao do cartao (uma vez por sessao)
+  const cartaoGrafico = painel.querySelector('.cartao-grafico');
+  revelar(cartaoGrafico, 'reveal:grafico', () => animarEntradaGrafico(cartaoGrafico));
+  painel.querySelectorAll('.tile').forEach((tile, i) => revelar(tile, `reveal:kpi:${i}`));
+  painel.querySelectorAll('.ranking').forEach((caixa, i) => revelar(caixa, `reveal:ranking:${i}`));
+  animarContadores(painel);
+}
+
+// Secoes de periodo (ou o bloco consolidado): entrada unica por sessao e
+// sentinelas do cabecalho fixo re-observadas, ja que os nos sao novos.
+function prepararSecoes(secoes) {
+  for (const { node, chave } of secoes) revelar(node, chave);
+  observarCabecalhosFixos($('lista-periodos'));
 }
 
 function renderizar() {
@@ -478,9 +488,10 @@ function renderizar() {
   const materias = estado.resultado.materias;
 
   // ids que apareceram desde o ultimo render -- so esses animam a entrada
-  const novos = new Set(
-    materias.map((m) => m.id).filter((id) => id !== null && !idsRenderizados.has(id))
-  );
+  const novos = cargaInicialFeita
+    ? new Set(materias.map((m) => m.id).filter((id) => id !== null && !idsRenderizados.has(id)))
+    : new Set();
+  cargaInicialFeita = true;
 
   // Ordenar ou trocar de filtro reconstroi a tabela, e o botao clicado
   // desapareceria com o foco. A ancora data-foco devolve ele depois.
@@ -496,35 +507,32 @@ function renderizar() {
       acoes: acoesLinha,
       novos,
       montarLinha,
-      animar: !secoesVistas.has('consolidado'),
     });
 
     $('lista-periodos').replaceChildren(...(bloco ? [bloco] : []));
     $('painel-stats').replaceChildren(); // o painel de estatisticas e da visao principal
 
-    secoesVistas.clear();
-    secoesVistas.add('consolidado');
+    prepararSecoes(bloco ? [{ node: bloco, chave: 'reveal:consolidado' }] : []);
   } else {
     const grupos = store.agruparPorPeriodo(estado.resultado, ordensPorPeriodo);
 
-    $('lista-periodos').replaceChildren(
-      ...grupos.map((grupo, indice) =>
-        criarPeriodo(grupo, {
-          indice,
-          novos,
-          ordem: ordensPorPeriodo.get(grupo.periodo) ?? null,
-          aoOrdenar: (coluna) => ordenarPeriodo(grupo.periodo, coluna),
-          acoes: acoesLinha,
-          montarLinha,
-          animar: !secoesVistas.has(grupo.periodo),
-        })
-      )
-    );
+    const secoes = grupos.map((grupo) => ({
+      chave: `reveal:periodo:${grupo.periodo}`,
+      node: criarPeriodo(grupo, {
+        novos,
+        ordem: ordensPorPeriodo.get(grupo.periodo) ?? null,
+        aoOrdenar: (coluna) => ordenarPeriodo(grupo.periodo, coluna),
+        acoes: acoesLinha,
+        montarLinha,
+      }),
+    }));
 
-    secoesVistas.clear();
-    for (const grupo of grupos) secoesVistas.add(grupo.periodo);
+    $('lista-periodos').replaceChildren(...secoes.map((s) => s.node));
 
+    // painel antes das secoes: ele fica acima delas na pagina, e a ordem das
+    // chamadas de revelar e a ordem do escalonamento
     renderizarStats(estado.resultado);
+    prepararSecoes(secoes);
   }
 
   if (focoAntes && (!document.activeElement || document.activeElement === document.body)) {
@@ -540,6 +548,21 @@ function renderizar() {
 
   animarCr(estado.resultado.crGeral);
 }
+
+// Efeitos de ponteiro: delegacao no #app (estavel) e imã so no botao
+// principal (estatico no index.html). Liga/desliga sozinho conforme as preferencias.
+iniciarPonteiro({
+  raizApp: $('app'),
+  elementosIma: [$('btnAbrirForm')],
+});
+
+// Interacao do grafico (hover, fixar periodo, teclado, toque): tambem por
+// delegacao no #app, porque o cartao e recriado a cada nota salva.
+iniciarGrafico($('app'));
+
+// Tema claro/escuro: o inicial ja veio do script inline do index.html; aqui
+// so o botao, a troca animada e o acompanhamento do sistema.
+iniciarTema($('btnTema'));
 
 store.inscrever(renderizar);
 renderizar(); // marca a visao ativa na navegacao antes do primeiro carregamento
